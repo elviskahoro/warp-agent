@@ -233,6 +233,7 @@ const FAMILIES: &[&[Port]] = &[
     windowfuncs::PORTS,
     xid::PORTS,
     crate::backend_functions::PORTS,
+    crate::advisory_backend::PORTS,
 ];
 
 /// pg_language `internal`: `prosrc` names a C function of the server.
@@ -299,6 +300,22 @@ mod tests {
             assert!(
                 rows(port).iter().any(matches),
                 "no pg_proc row of the kind of the port runs {symbol}"
+            );
+        }
+    }
+
+    /// Every catalog advisory-lock C function is implemented.
+    #[test]
+    fn advisory_lock_catalog_entries_have_ports() {
+        for row in PG_PROC.iter().filter(|row| row.proname.contains("advisory")) {
+            if row.prolang != INTERNAL_LANGUAGE {
+                continue;
+            }
+            assert!(
+                port(row.oid).is_some(),
+                "missing port for {} ({})",
+                row.proname,
+                row.prosrc
             );
         }
     }

@@ -10,7 +10,7 @@ use turso_core::{Connection, ConnectionHooks, SavepointMemo};
 use crate::functions::bool::parse_bool;
 use crate::functions::session::Attribute;
 use crate::notifications::NotifySession;
-use crate::advisory_locks::AdvisoryXactSession;
+use crate::advisory_locks::{AdvisoryLockScope, AdvisoryLockSession, AdvisoryXactSession};
 use crate::row_locks::RowLockSession;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -43,6 +43,7 @@ pub(crate) struct PgSessionState {
     record_types: Mutex<RecordTypes>,
     row_locks: Mutex<Option<std::sync::Arc<RowLockSession>>>,
     advisory_xact: Mutex<Option<std::sync::Arc<AdvisoryXactSession>>>,
+    advisory_session: Mutex<Option<std::sync::Arc<AdvisoryLockSession>>>,
     notify: NotifySession,
 }
 
@@ -197,6 +198,22 @@ impl PgSessionState {
         }
     }
 
+    pub(crate) fn advisory_session(
+        &self,
+        conn: &turso_core::Connection,
+    ) -> std::sync::Arc<AdvisoryLockSession> {
+        let mut cached = self.advisory_session.lock().unwrap();
+        if let Some(session) = cached.as_ref() {
+            return session.clone();
+        }
+        let session = std::sync::Arc::new(AdvisoryLockSession::new(
+            conn.db_file_path(),
+            AdvisoryLockScope::Session,
+        ));
+        *cached = Some(session.clone());
+        session
+    }
+
     pub(crate) fn advisory_xact_session(
         &self,
         conn: &turso_core::Connection,
@@ -205,7 +222,10 @@ impl PgSessionState {
         if let Some(session) = cached.as_ref() {
             return session.clone();
         }
-        let session = std::sync::Arc::new(AdvisoryXactSession::new(conn.db_file_path()));
+        let session = std::sync::Arc::new(AdvisoryLockSession::new(
+            conn.db_file_path(),
+            AdvisoryLockScope::Transaction,
+        ));
         *cached = Some(session.clone());
         session
     }

@@ -231,8 +231,9 @@ fn plpgsql_dbos_enqueue_and_send_message(db: TempDatabase) {
     );
 }
 
-/// Regression for fork fix 7168fa1: scanning `pg_proc` must not panic when a
-/// user function has DEFAULT parameters (DBOS `enqueue_workflow` has fifteen).
+/// Regression for fork fix 7168fa1 (SanhedrinTech/bristol-ventures#137): scanning
+/// `pg_proc` must not panic when a user function has DEFAULT parameters. DBOS
+/// `enqueue_workflow` has fifteen trailing defaults after two required args.
 #[turso_macros::test]
 fn pg_proc_lists_default_parameters_for_plpgsql_functions(db: TempDatabase) {
     let conn = db.connect_postgres();
@@ -273,6 +274,39 @@ fn pg_proc_lists_default_parameters_for_plpgsql_functions(db: TempDatabase) {
             >= 1
     );
     assert_eq!(rows(&conn, "SELECT with_defaults(1)"), "42");
+
+    conn.execute(
+        "CREATE FUNCTION dbos_default_shape(
+             required_a int,
+             required_b int,
+             d1 int DEFAULT 1,
+             d2 int DEFAULT 2,
+             d3 int DEFAULT 3,
+             d4 int DEFAULT 4,
+             d5 int DEFAULT 5,
+             d6 int DEFAULT 6,
+             d7 int DEFAULT 7,
+             d8 int DEFAULT 8,
+             d9 int DEFAULT 9,
+             d10 int DEFAULT 10,
+             d11 int DEFAULT 11,
+             d12 int DEFAULT 12,
+             d13 int DEFAULT 13,
+             d14 int DEFAULT 14,
+             d15 int DEFAULT 15
+         ) RETURNS int LANGUAGE plpgsql AS $$
+         BEGIN RETURN d15; END;
+         $$",
+    )
+    .unwrap();
+    assert_eq!(
+        rows(
+            &conn,
+            "SELECT pronargs::text, pronargdefaults::text \
+             FROM pg_proc WHERE proname = 'dbos_default_shape'"
+        ),
+        "17|15"
+    );
 }
 
 /// Named notation for a trailing argument (`workflow_id := ...`) must parse and

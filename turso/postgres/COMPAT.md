@@ -428,7 +428,7 @@ which give an interval. An untyped literal next to
 one of these is read as PostgreSQL resolves it: `timestamp + '1 day'` reads an interval and
 `timestamp - '1 day'` fails with 22007. `sum`, `avg`, `justify_days`, `justify_hours`, `justify_interval`, `make_interval` without
 named arguments, `make_timestamp`, `make_timestamptz`, `age`, `generate_series`, and `extract` and `date_part` of a date, time, timestamp, timestamptz or interval work, as do an interval type
-modifier (`interval(3)`, `interval day to second`) and an interval array. A time casts to an interval implicitly, so the operators of interval, `sum` and `avg` take a time too. Gaps: a call with named arguments, such as `make_interval(days => 1)`, fails with 0A000; the session setting `IntervalStyle` is `postgres` only;
+modifier (`interval(3)`, `interval day to second`) and an interval array. A time casts to an interval implicitly, so the operators of interval, `sum` and `avg` take a time too. Gaps: the session setting `IntervalStyle` is `postgres` only;
 a timestamptz plus an interval is computed in UTC; the binary format is refused.
 
 `now()`, `transaction_timestamp()` and `CURRENT_TIMESTAMP` are the time the
@@ -841,7 +841,7 @@ Upgrade is not supported.
 | EXECUTE USING in PL/pgSQL | ❌ Not supported | |
 | FOREACH IN ARRAY in pl/pgsql | ❌ Not supported | |
 | IN/OUT/INOUT parameters for pl/pgsql and PL/SQL | ❌ Not supported | |
-| Named parameters | ❌ Not supported | Named arguments in calls, such as `jsonb_path_exists(j, p, silent => true)`, are rejected |
+| Named parameters | 🟡 Partial | `name => expr` in a catalog function call works when `pg_proc.proargnames` lists the parameters; omitted arguments that have defaults are filled. Other failures (for example `jsonb_path_exists` when JSONPath is unsupported) are unrelated to notation |
 | Non-superuser language creation | ❌ Not supported | |
 | pl/pgsql installed by default | ❌ Not supported | |
 | Polymorphic functions | 🟡 Partial | A function of `CREATE FUNCTION` can have polymorphic parameters and results, such as `anyelement` and `anycompatible`; see CREATE FUNCTION |

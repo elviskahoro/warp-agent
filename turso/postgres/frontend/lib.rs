@@ -1,5 +1,6 @@
 #![deny(unsafe_code)]
 
+mod advisory_backend;
 mod advisory_locks;
 mod acl;
 mod attrdefs;

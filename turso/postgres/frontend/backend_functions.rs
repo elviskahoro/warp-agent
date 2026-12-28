@@ -69,10 +69,6 @@ pub(crate) const PORTS: &[Port] = &[
     ),
     Port::new("set_config_by_name", PortFn::Backend(set_config_by_name)),
     Port::new("pg_notify", PortFn::Backend(pg_notify)),
-    Port::new(
-        "pg_try_advisory_xact_lock_int8",
-        PortFn::Backend(pg_try_advisory_xact_lock_int8),
-    ),
     Port::new("pg_table_is_visible", PortFn::Backend(pg_table_is_visible)),
     Port::new(
         "has_schema_privilege_name_name",
@@ -497,22 +493,6 @@ fn get_expr_worker(conn: &Connection, expr: &Value, relid: &Value, pretty: bool)
         ));
     };
     Ok(datum::text(&text))
-}
-
-/// `pg_try_advisory_xact_lock(bigint)` — non-blocking transaction-scoped advisory lock.
-fn pg_try_advisory_xact_lock_int8(conn: &Connection, args: &[Register]) -> Result<Value> {
-    let key = match args[0].get_value() {
-        Value::Null => {
-            return Err(ereport(
-                ERRCODE_NULL_VALUE_NOT_ALLOWED,
-                "advisory lock key cannot be NULL",
-            ))
-        }
-        value => datum::get_int64(value),
-    };
-    let state = crate::session::session_state(conn)?;
-    let session = state.advisory_xact_session(conn);
-    Ok(Value::from_i64(i64::from(session.try_lock(key))))
 }
 
 /// `pg_notify(text, text)` — queue a notification for listening sessions.
