@@ -1,0 +1,27 @@
+[workspace]
+
+[package]
+name = "dbos-tursopg-integration"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "DBOS Transact (Rust) against embedded tursopg in warp-agent"
+
+[lib]
+path = "lib.rs"
+
+[dependencies]
+tempfile = "3"
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "net"] }
+turso_core = { path = "../turso/core" }
+turso_pg = { path = "../turso/postgres/frontend" }
+turso_pg_server = { path = "../turso/postgres/server" }
+
+[dev-dependencies]
+dbos = { path = "../dbos-rust/crates/dbos" }
+sqlx = { version = "0.9.1", default-features = false, features = [
+    "runtime-tokio",
+    "tls-rustls",
+    "postgres",
+] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }

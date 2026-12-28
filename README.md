@@ -54,3 +54,5 @@ cargo run -p warp-gateway
 ```
 
 Blaze dev loop (Conductor → RWX when Landlock is missing): see [`AGENTS.md`](AGENTS.md).
+
+DBOS on embedded tursopg: [`dbos-tursopg-integration/`](dbos-tursopg-integration/) (`cargo test` or `./script/check_dbos_turso_compat.sh e2e`).

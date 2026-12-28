@@ -2,3 +2,4 @@
 resolver = "3"
 members = ["gateway"]
 default-members = ["gateway"]
+exclude = ["dbos-tursopg-integration"]

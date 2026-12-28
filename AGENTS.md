@@ -2,11 +2,21 @@
 
 Private embedded stack: `warp/` + `turso/` + `dbos-rust/` subtrees (see `README.md`).
 
-## DBOS × Turso compatibility
+## DBOS × Turso (embedded)
 
-To see if the **dbos-rust** and **Turso (tursopg)** forks still work together, use the
-**`dbos-turso-compat-check`** skill (`.agents/skills/dbos-turso-compat-check/SKILL.md`) or run
-`./script/check_dbos_turso_compat.sh standard` from the repo root.
+**Architecture and troubleshooting:** [`docs/dbos-turso-embedded.md`](docs/dbos-turso-embedded.md)
+
+- **Turso fork** (`turso/`, branch `dbos-support`) implements Postgres behavior DBOS needs (embedded `turso_pg`, pgwire via `TursoPgServer`).
+- **dbos-rust fork** (`dbos-rust/`) is unchanged upstream-style: `sqlx` Postgres client — no Turso crates.
+- **Proof in-repo:** `dbos-tursopg-integration/` runs full migrations + `DBOS::launch()` against loopback embedded tursopg.
+
+**Verify forks work together:**
+
+```bash
+./script/check_dbos_turso_compat.sh e2e
+```
+
+Skill for agents: **`dbos-turso-compat-check`** (`.agents/skills/dbos-turso-compat-check/SKILL.md`). Production wiring of DBOS into `warp/` is separate from this check.
 
 ## Blaze dev loop
 
