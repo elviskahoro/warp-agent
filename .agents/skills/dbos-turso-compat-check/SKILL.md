@@ -5,7 +5,7 @@ description: Verify elviskahoro dbos-rust + Turso (tursopg/dbos-support) in warp
 
 # DBOS × Turso compatibility check
 
-**Read first:** [`docs/dbos-turso-embedded.md`](../../docs/dbos-turso-embedded.md) — architecture, diagram, where to fix failures.
+**Read first:** [`docs/dbos-turso-embedded.md`](../../../docs/dbos-turso-embedded.md) — architecture, diagram, where to fix failures.
 
 ## One-line answer for users
 
