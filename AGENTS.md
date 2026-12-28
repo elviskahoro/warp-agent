@@ -2,6 +2,12 @@
 
 Private embedded stack: `warp/` + `turso/` + `dbos-rust/` subtrees (see `README.md`).
 
+## DBOS × Turso compatibility
+
+To see if the **dbos-rust** and **Turso (tursopg)** forks still work together, use the
+**`dbos-turso-compat-check`** skill (`.agents/skills/dbos-turso-compat-check/SKILL.md`) or run
+`./script/check_dbos_turso_compat.sh standard` from the repo root.
+
 ## Blaze dev loop
 
 [Blaze](https://ix.dev/blaze) is the fast incremental Rust compiler for day-to-day **check / build / run / test** on the **warp** fork. Release binaries live in **`vendors/blaze/archives/`** (pin: `vendors/blaze/VERSION`); `script/install_blaze` extracts on first use. Refresh with `./script/vendor_blaze`.
