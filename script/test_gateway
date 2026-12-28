@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# Parity suite for the Rust GraphQL gateway (replaces Python test_gateway.py).
+set -euo pipefail
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+cd "$ROOT"
+if ! command -v cargo >/dev/null 2>&1; then
+  # shellcheck source=/dev/null
+  source "${HOME}/.cargo/env"
+fi
+cargo test -p warp-gateway "$@"

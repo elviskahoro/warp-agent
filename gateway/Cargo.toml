@@ -5,6 +5,14 @@ edition = "2024"
 publish = false
 description = "Rust GraphQL gateway (Poem + async-graphql) replacing Strawberry"
 
+[lib]
+name = "warp_gateway"
+path = "src/lib.rs"
+
+[[bin]]
+name = "warp-gateway"
+path = "src/main.rs"
+
 [dependencies]
 async-graphql = { version = "7.2", default-features = false, features = [
     "dynamic-schema",
@@ -15,7 +23,7 @@ bytes = "1"
 futures-util = { version = "0.3", default-features = false, features = ["std", "sink"] }
 tokio-tungstenite = "0.26"
 indexmap = "2"
-poem = { version = "3.1", features = ["websocket"] }
+poem = { version = "3.1", features = ["websocket", "test"] }
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -28,3 +36,5 @@ uuid = { version = "1", features = ["v4"] }
 
 [dev-dependencies]
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "net"] }
+wiremock = "0.6"

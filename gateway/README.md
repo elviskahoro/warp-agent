@@ -31,4 +31,5 @@ Environment (parity with Python gateway):
 - Overrides: `user`, `updatedCloudObjects`, `listAIConversations`, `warpDriveUpdates` (polling)
 - `/graphql/v2` HTTP + WS (auth middleware), `/api/v1/*` reverse proxy + `agent/run` repo injection
 - Agent messages, harness pending-inputs, SSE `agent/events/stream`, session WS relay `/sessions/join/…`
-- Still TODO: `test_gateway.py` black-box suite, Modal embed
+- Parity tests: `./script/test_gateway` (port of Python `test_gateway.py`)
+- Modal: [`deploy/modal_app.py`](../deploy/modal_app.py) (Rust gateway + Mojo core)

@@ -167,3 +167,30 @@ fn now_rfc3339() -> String {
         .format(&Rfc3339)
         .unwrap_or_else(|_| "1970-01-01T00:00:00Z".into())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn message_flow_matches_python_gateway_test() {
+        let store = MessageStore {
+            inner: Arc::new(Mutex::new(MessageStoreInner {
+                file: None,
+                items: Vec::new(),
+            })),
+        };
+        let sent = store.send(&["r2".into()], "hi", "body", "r1").await;
+        let mid = sent[0].message_id.clone();
+        assert_eq!(
+            store.for_run("r2", false, None, 100).await[0].message_id,
+            mid
+        );
+        assert!(store.for_run("r1", false, None, 100).await.is_empty());
+        assert_eq!(store.pending("r2", 10).await[0]["type"], "message");
+        store.mark(&mid, "delivered_at").await;
+        assert!(store.pending("r2", 10).await.is_empty());
+        store.mark(&mid, "read_at").await;
+        assert!(store.for_run("r2", true, None, 100).await.is_empty());
+    }
+}

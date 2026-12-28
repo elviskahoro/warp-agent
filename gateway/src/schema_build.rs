@@ -225,10 +225,11 @@ fn make_field(
         let overrides = overrides.clone();
         let return_ty = return_ty.clone();
         FieldFuture::new(async move {
-            if let Some(v) = field_from_parent(&resolver_ctx, &fname) {
+            // Overrides win over parent defaults (root query often has stub parent values).
+            if let Some(v) = resolve_override(&key, &overrides, &resolver_ctx).await? {
                 return Ok(Some(as_field_value(&return_ty, v, &ctx)));
             }
-            if let Some(v) = resolve_override(&key, &overrides, &resolver_ctx).await? {
+            if let Some(v) = field_from_parent(&resolver_ctx, &fname) {
                 return Ok(Some(as_field_value(&return_ty, v, &ctx)));
             }
             Ok(default_for_type(&return_ty, &ctx).map(|v| as_field_value(&return_ty, v, &ctx)))
@@ -248,11 +249,11 @@ fn make_subscription_field(
 ) -> SubscriptionField {
     let field_name = field.name.node.to_string();
     let key = format!("{type_name}.{field_name}");
-    let mut f = SubscriptionField::new(field_name, return_ty, move |resolver_ctx| {
+    let mut f = SubscriptionField::new(field_name, return_ty, move |_resolver_ctx| {
         let key = key.clone();
         let overrides = overrides.clone();
         SubscriptionFieldFuture::new(async move {
-            overrides.subscription_stream(&key, &resolver_ctx).await
+            overrides.subscription_stream(&key).await
         })
     });
     for arg in field_args(&field.arguments) {

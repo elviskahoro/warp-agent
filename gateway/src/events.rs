@@ -133,12 +133,25 @@ struct RunsResponse {
     runs: Vec<RunRow>,
 }
 
-#[derive(Debug, serde::Deserialize)]
-struct RunRow {
-    run_id: String,
-    state: String,
+#[derive(Debug, Clone, serde::Deserialize)]
+pub struct RunRow {
+    pub run_id: String,
+    pub state: String,
     #[serde(default)]
-    parent_run_id: Option<String>,
+    pub parent_run_id: Option<String>,
+}
+
+#[doc(hidden)]
+impl EventLog {
+    pub async fn observe_runs_for_test(&self, runs: Vec<RunRow>) {
+        let mut g = self.inner.lock().await;
+        g.observe(runs);
+    }
+
+    pub async fn events_snapshot(&self) -> Vec<RunEvent> {
+        let g = self.inner.lock().await;
+        g.events.clone()
+    }
 }
 
 async fn fetch_runs(proxy: &ProxyState) -> Result<Vec<RunRow>, reqwest::Error> {
@@ -158,6 +171,87 @@ fn now_rfc3339() -> String {
     OffsetDateTime::now_utc()
         .format(&Rfc3339)
         .unwrap_or_else(|_| "1970-01-01T00:00:00Z".into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::proxy::ProxyState;
+    use reqwest::Client;
+
+    fn empty_log() -> EventLog {
+        EventLog::new(ProxyState {
+            client: Client::new(),
+            mojo_url: "http://127.0.0.1:9".into(),
+        })
+    }
+
+    #[tokio::test]
+    async fn event_log_turns_state_changes_into_events() {
+        let log = empty_log();
+        log.observe_runs_for_test(vec![RunRow {
+            run_id: "a".into(),
+            state: "QUEUED".into(),
+            parent_run_id: None,
+        }])
+        .await;
+        assert!(log.events_snapshot().await.is_empty());
+        log.observe_runs_for_test(vec![RunRow {
+            run_id: "a".into(),
+            state: "INPROGRESS".into(),
+            parent_run_id: None,
+        }])
+        .await;
+        log.observe_runs_for_test(vec![
+            RunRow {
+                run_id: "a".into(),
+                state: "SUCCEEDED".into(),
+                parent_run_id: None,
+            },
+            RunRow {
+                run_id: "b".into(),
+                state: "FAILED".into(),
+                parent_run_id: None,
+            },
+        ])
+        .await;
+        let events = log.events_snapshot().await;
+        let kinds: Vec<_> = events
+            .iter()
+            .map(|e| (e.run_id.as_str(), e.event_type.as_str()))
+            .collect();
+        assert_eq!(
+            kinds,
+            [
+                ("a", "run_in_progress"),
+                ("a", "run_succeeded"),
+                ("b", "run_in_progress"),
+                ("b", "run_failed")
+            ]
+        );
+        let seqs: Vec<_> = events.iter().map(|e| e.sequence).collect();
+        assert_eq!(seqs.len(), 4);
+        assert!(seqs.windows(2).all(|w| w[0] < w[1]));
+    }
+
+    #[tokio::test]
+    async fn child_started_event() {
+        let log = empty_log();
+        log.observe_runs_for_test(vec![RunRow {
+            run_id: "kid".into(),
+            state: "QUEUED".into(),
+            parent_run_id: Some("p".into()),
+        }])
+        .await;
+        let events = log.events_snapshot().await;
+        assert_eq!(
+            events
+                .iter()
+                .map(|e| (e.run_id.as_str(), e.event_type.as_str(), e.ref_id.as_deref()))
+                .collect::<Vec<_>>(),
+            vec![("p", "child_agent_started", Some("kid"))]
+        );
+    }
 }
 
 pub fn filter_events(events: Vec<RunEvent>, run_ids: &HashSet<String>) -> Vec<RunEvent> {

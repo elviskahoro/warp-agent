@@ -12,7 +12,7 @@ use poem::{handler, Body, Request, Response, Result};
 use serde::Deserialize;
 
 use crate::auth;
-use crate::events::{self, EventLog};
+use crate::events;
 use crate::messages::MessageStore;
 use crate::state::GatewayState;
 

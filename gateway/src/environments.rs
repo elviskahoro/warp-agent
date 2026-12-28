@@ -89,4 +89,21 @@ mod tests {
     fn uid_is_22_chars() {
         assert_eq!(uid_for_name("web").len(), 22);
     }
+
+    #[test]
+    fn environments_listed_and_mapped() {
+        unsafe {
+            std::env::set_var("WARP_ENVIRONMENTS", "web=o/web,api=o/api");
+        }
+        let envs = environments();
+        assert_eq!(
+            envs.iter().map(|e| e.name.as_str()).collect::<Vec<_>>(),
+            ["web", "api"]
+        );
+        assert_eq!(envs[0].uid.len(), 22);
+        assert_eq!(
+            clone_url(&envs[1].uid),
+            Some("https://github.com/o/api.git".into())
+        );
+    }
 }

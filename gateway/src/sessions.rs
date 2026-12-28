@@ -11,8 +11,8 @@ use tokio_tungstenite::{connect_async, tungstenite::protocol::Message as UpMsg};
 
 use crate::state::GatewayState;
 
-/// Parse viewer JSON control messages into agent inbox deliveries.
-fn viewer_input(text: &str) -> Option<(String, String, Option<String>)> {
+/// Parse viewer JSON control messages into agent inbox deliveries (Python `app.viewer_input`).
+pub fn viewer_input(text: &str) -> Option<(String, String, Option<String>)> {
     let msg: serde_json::Value = serde_json::from_str(text).ok()?;
     let obj = msg.as_object()?;
     if obj.len() != 1 {
@@ -74,7 +74,7 @@ pub async fn relay_session(ws: WebSocket, req: &Request, state: Data<&GatewaySta
     let messages = state.messages.clone();
     let events = state.events.clone();
 
-    ws.on_upgrade(move |mut client| async move {
+    let _upgrade = ws.on_upgrade(move |mut client| async move {
         let upstream = match connect_async(&url).await {
             Ok((stream, _)) => stream,
             Err(e) => {

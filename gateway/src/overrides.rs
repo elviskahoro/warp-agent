@@ -1,6 +1,6 @@
 //! Hand-written GraphQL field behavior (Python `overrides.py`).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -40,7 +40,9 @@ pub async fn resolve_override(
     match key {
         "RootQuery.user" => Ok(Some(user_output()?)),
         "RootQuery.updatedCloudObjects" => Ok(Some(updated_cloud_objects()?)),
-        "RootQuery.listAIConversations" => Ok(Some(list_ai_conversations(ctx).await?)),
+        "RootQuery.listAIConversations" => Ok(Some(
+            list_ai_conversations(ctx, conversation_ids_filter(resolver)).await?,
+        )),
         _ => {
             let _ = resolver;
             Ok(None)
@@ -52,7 +54,6 @@ impl OverrideContext {
     pub async fn subscription_stream(
         self: &Arc<Self>,
         key: &str,
-        _resolver: &ResolverContext<'_>,
     ) -> Result<BoxStream<'static, Result<Value, async_graphql::Error>>, async_graphql::Error> {
         if key != "RootSubscription.warpDriveUpdates" {
             return Ok(stream::pending().boxed());
@@ -168,6 +169,11 @@ fn llm_choice() -> Value {
     Value::Object(m)
 }
 
+#[cfg(test)]
+pub(crate) fn updated_cloud_objects_for_test() -> Result<Value, async_graphql::Error> {
+    updated_cloud_objects()
+}
+
 fn updated_cloud_objects() -> Result<Value, async_graphql::Error> {
     let space = space_owner();
     let mut objects = Vec::new();
@@ -178,6 +184,10 @@ fn updated_cloud_objects() -> Result<Value, async_graphql::Error> {
             "source_repos": [{"code_forge": "GITHUB", "owner": e.owner, "repo": e.repo}],
         });
         let mut o = IndexMap::new();
+        o.insert(
+            Name::new("__typename"),
+            Value::from("GenericStringObject"),
+        );
         o.insert(
             Name::new("format"),
             Value::Enum(Name::new("JsonCloudEnvironment")),
@@ -190,16 +200,49 @@ fn updated_cloud_objects() -> Result<Value, async_graphql::Error> {
     let mut ctx = IndexMap::new();
     ctx.insert(Name::new("serverVersion"), Value::from("rwx"));
     let mut out = IndexMap::new();
+    out.insert(
+        Name::new("__typename"),
+        Value::from("UpdatedCloudObjectsOutput"),
+    );
     out.insert(Name::new("genericStringObjects"), Value::List(objects));
     out.insert(Name::new("responseContext"), Value::Object(ctx));
     Ok(Value::Object(out))
 }
 
-async fn list_ai_conversations(ctx: &Arc<OverrideContext>) -> Result<Value, async_graphql::Error> {
+fn conversation_ids_filter(resolver: &ResolverContext<'_>) -> Option<HashSet<String>> {
+    let input = resolver.args.get("input")?;
+    let obj = input.object().ok()?;
+    let ids = obj.get("conversationIds")?;
+    let list = ids.list().ok()?;
+    let out: HashSet<String> = list
+        .iter()
+        .filter_map(|v| v.string().ok().map(str::to_string))
+        .collect();
+    if out.is_empty() {
+        None
+    } else {
+        Some(out)
+    }
+}
+
+#[cfg(test)]
+pub(crate) async fn list_ai_for_test(
+    ctx: &Arc<OverrideContext>,
+) -> Result<Value, async_graphql::Error> {
+    list_ai_conversations(ctx, None).await
+}
+
+async fn list_ai_conversations(
+    ctx: &Arc<OverrideContext>,
+    wanted: Option<HashSet<String>>,
+) -> Result<Value, async_graphql::Error> {
     let runs = mojo_runs(ctx).await?;
     let space = space_owner();
     let mut conversations = Vec::new();
     for r in runs {
+        if wanted.as_ref().is_some_and(|w| !w.contains(&r.run_id)) {
+            continue;
+        }
         let title = r
             .title
             .clone()
@@ -218,6 +261,7 @@ async fn list_ai_conversations(ctx: &Arc<OverrideContext>) -> Result<Value, asyn
         usage.insert(Name::new("title"), Value::from(title.clone()));
         usage.insert(Name::new("usageMetadata"), Value::Object(IndexMap::new()));
         let mut c = IndexMap::new();
+        c.insert(Name::new("__typename"), Value::from("AIConversation"));
         c.insert(Name::new("conversationId"), Value::from(r.run_id.clone()));
         c.insert(Name::new("ambientAgentTaskId"), Value::from(r.run_id.clone()));
         c.insert(Name::new("title"), Value::from(title));
@@ -233,6 +277,10 @@ async fn list_ai_conversations(ctx: &Arc<OverrideContext>) -> Result<Value, asyn
     let mut ctx_out = IndexMap::new();
     ctx_out.insert(Name::new("serverVersion"), Value::from("rwx"));
     let mut out = IndexMap::new();
+    out.insert(
+        Name::new("__typename"),
+        Value::from("ListAIConversationsOutput"),
+    );
     out.insert(Name::new("conversations"), Value::List(conversations));
     out.insert(Name::new("responseContext"), Value::Object(ctx_out));
     Ok(Value::Object(out))
@@ -280,8 +328,8 @@ struct RunsResponse {
 }
 
 #[derive(Debug, Deserialize)]
-struct RunRow {
-    run_id: String,
+pub(crate) struct RunRow {
+    pub(crate) run_id: String,
     state: String,
     #[serde(default)]
     artifacts: Vec<serde_json::Value>,
@@ -291,6 +339,13 @@ struct RunRow {
     title: Option<String>,
     #[serde(default)]
     prompt: Option<String>,
+}
+
+#[cfg(test)]
+pub(crate) async fn mojo_runs_for_test(
+    ctx: &Arc<OverrideContext>,
+) -> Result<Vec<RunRow>, async_graphql::Error> {
+    mojo_runs(ctx).await
 }
 
 async fn mojo_runs(ctx: &Arc<OverrideContext>) -> Result<Vec<RunRow>, async_graphql::Error> {
