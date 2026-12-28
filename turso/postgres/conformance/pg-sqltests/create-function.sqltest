@@ -920,7 +920,7 @@ expect {
 }
 @sqlstate 0A000
 expect @tursopg error {
-    a named argument in a function call is not supported
+    function jsonpath_in is not supported
 }
 
 # Statements on functions and triggers that do not exist.
@@ -5294,17 +5294,12 @@ expect @tursopg error {
     a call of an SQL function in FROM is not supported
 }
 
-@compat-gap "syntax:create-function"
 test call-of-a-sql-function-with-named-arguments {
     CREATE FUNCTION sub(a int, b int) RETURNS int LANGUAGE sql AS 'SELECT a - b';
     SELECT sub(b => 1, a => 10), sub(10, b := 2);
 }
 expect {
     9|8
-}
-@sqlstate 0A000
-expect @tursopg error {
-    a named argument in a function call is not supported
 }
 
 # Names of functions and schemas in calls

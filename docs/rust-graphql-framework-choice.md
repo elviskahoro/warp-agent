@@ -1,6 +1,6 @@
 # Rust GraphQL gateway: framework choice
 
-Tracks [bristol-ventures#141](https://github.com/SanhedrinTech/bristol-ventures/issues/141).
+Related tracking: [bristol-ventures#141](https://github.com/SanhedrinTech/bristol-ventures/issues/141). **Implementation lives in this repo** under `gateway/` (`warp-gateway`); there is no separate `mojo-warp-server` gateway deployment.
 
 ## Decision
 
@@ -8,16 +8,14 @@ Tracks [bristol-ventures#141](https://github.com/SanhedrinTech/bristol-ventures/
 | --- | --- |
 | GraphQL execution | **async-graphql** (`dynamic-schema` for SDL-shaped defaults + override map) |
 | HTTP / WebSocket routing | **Poem** via **async-graphql-poem** |
-| SDL source | `warp/crates/warp_graphql_schema/api/schema.graphql` (same as Python `gateway/warp_schema.graphql`) |
-
-Strawberry + Starlette in `mojo-warp-server/gateway/` remains the behavior reference until `test_gateway.py` passes against the Rust binary.
+| SDL source | `warp/crates/warp_graphql_schema/api/schema.graphql` → `gateway/schema/warp_schema.graphql` |
 
 ## Options considered
 
 ### async-graphql vs Juniper
 
 - **Juniper** + `juniper-from-schema` is the classic SDL → Rust path, but crates.io codegen is stale for modern Juniper, subscriptions in from-schema were historically unsupported, and a 5.5k-line schema implies huge generated surface or long compile times.
-- **async-graphql** ships `graphql-transport-ws` (what the Warp client uses), supports runtime **dynamic-schema** (closest analog to `gen_schema.py` empty defaults + `overrides.py`), and matches the fork’s existing cynic registration of the same SDL.
+- **async-graphql** ships `graphql-transport-ws` (what the Warp client uses), supports runtime **dynamic-schema** (empty defaults on every field plus a small override map), and matches the fork’s existing cynic registration of the same SDL.
 
 ### Poem vs Axum (router only)
 
@@ -27,11 +25,10 @@ Note: **async-graphql** also forbids unsafe code in its own crate; the Poem choi
 
 ## Implementation notes
 
-- Refresh SDL: copy or symlink from `warp/crates/warp_graphql_schema/api/schema.graphql` into `gateway/schema/warp_schema.graphql` (one command, documented in `gateway/README.md`).
-- Codegen: port `gateway/gen_schema.py` to a Rust build step or `xtask` that registers dynamic types and default resolvers; override keys mirror `overrides.py` (`RootQuery.user`, `RootQuery.updatedCloudObjects`, `RootQuery.listAIConversations`, `RootSubscription.warpDriveUpdates`).
-- Preserve gateway quirks from `docs/own-backend-api-surface.md` in the monorepo: Bearer / `Bearer wk-` auth, `environment_id` → repo on `agent/run`, request logging without token values, session relay `/sessions/join/<run_id>`.
+- Refresh SDL: `gateway/scripts/sync-schema.sh` or copy from `warp/crates/warp_graphql_schema/api/schema.graphql` (see `gateway/README.md`).
+- Dynamic schema and overrides are implemented in Rust: `schema_build.rs`, `overrides.rs` (`RootQuery.user`, `RootQuery.updatedCloudObjects`, `RootQuery.listAIConversations`, `RootSubscription.warpDriveUpdates`).
+- Side routes in `api.rs`, `messages.rs`, `events.rs`, `sessions.rs`: Bearer / `Bearer wk-` auth, `environment_id` → repo on `agent/run`, request logging without token values, agent messages, SSE, session relay `/sessions/join/<run_id>` → `WARP_WS_PORT`.
 
 ## Out of scope here
 
 - Replacing the Mojo core (REST run store, session server on :8082) — separate work.
-- Removing Python from the server image — cut over when parity and tests are green.

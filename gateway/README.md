@@ -27,4 +27,8 @@ Environment (parity with Python gateway):
 
 ## Status
 
-Scaffold only: health route and Poem server wiring. GraphQL schema registration, proxy, SSE, messages, and overrides are #141 follow-ups.
+- SDL → dynamic schema at startup (`schema_build.rs`, `include_str!` on `schema/warp_schema.graphql`)
+- Overrides: `user`, `updatedCloudObjects`, `listAIConversations`, `warpDriveUpdates` (polling)
+- `/graphql/v2` HTTP + WS (auth middleware), `/api/v1/*` reverse proxy + `agent/run` repo injection
+- Agent messages, harness pending-inputs, SSE `agent/events/stream`, session WS relay `/sessions/join/…`
+- Still TODO: `test_gateway.py` black-box suite, Modal embed
