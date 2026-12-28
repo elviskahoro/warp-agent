@@ -1,65 +1,155 @@
 
 [submodule "Codewhale"]
-	path = vendors/Codewhale
+	path = vendors/agent-frameworks/Codewhale
 	branch = main
 	url = https://github.com/elviskahoro/Codewhale.git
 
 [submodule "adk-python"]
-	path = vendors/adk-python
+	path = vendors/agent-frameworks/adk-python
 	branch = main
 	url = https://github.com/elviskahoro/adk-python.git
 
 [submodule "aichat"]
-	path = vendors/aichat
+	path = vendors/agent-frameworks/aichat
 	branch = main
 	url = https://github.com/elviskahoro/aichat.git
 
 [submodule "alphacode"]
-	path = vendors/alphacode
+	path = vendors/agent-frameworks/alphacode
 	branch = main
 	url = https://github.com/elviskahoro/alphacode.git
 
 [submodule "amazon-q-developer-cli"]
-	path = vendors/amazon-q-developer-cli
+	path = vendors/agent-frameworks/amazon-q-developer-cli
 	branch = main
 	url = https://github.com/elviskahoro/amazon-q-developer-cli.git
 
 [submodule "ante"]
-	path = vendors/ante
+	path = vendors/agent-frameworks/ante
 	branch = main
 	url = https://github.com/elviskahoro/ante.git
 
 [submodule "gascity"]
-	path = vendors/gascity
+	path = vendors/agent-frameworks/gascity
 	branch = main
 	url = https://github.com/elviskahoro/gascity.git
 
 [submodule "goose"]
-	path = vendors/goose
+	path = vendors/agent-frameworks/goose
 	branch = main
 	url = https://github.com/elviskahoro/goose.git
 
 [submodule "jcode"]
-	path = vendors/jcode
+	path = vendors/agent-frameworks/jcode
 	branch = master
 	url = https://github.com/elviskahoro/jcode.git
 
 [submodule "octomind"]
-	path = vendors/octomind
+	path = vendors/agent-frameworks/octomind
 	branch = master
 	url = https://github.com/elviskahoro/octomind.git
 
 [submodule "openwarp"]
-	path = vendors/openwarp
+	path = vendors/agent-frameworks/openwarp
 	branch = main
 	url = https://github.com/elviskahoro/openwarp.git
 
 [submodule "pi"]
-	path = vendors/pi
+	path = vendors/agent-frameworks/pi
 	branch = main
 	url = https://github.com/elviskahoro/pi.git
 
 [submodule "thClaws"]
-	path = vendors/thClaws
+	path = vendors/agent-frameworks/thClaws
 	branch = main
 	url = https://github.com/elviskahoro/thClaws.git
+
+[submodule "agent-beacon"]
+	path = vendors/agent-otel/agent-beacon
+	branch = main
+	url = https://github.com/Asymptote-Labs/agent-beacon.git
+
+[submodule "agent-memory"]
+	path = vendors/agent-otel/agent-memory
+	branch = main
+	url = https://github.com/hakulab/agent-memory.git
+
+[submodule "heald"]
+	path = vendors/agent-otel/heald
+	branch = main
+	url = https://github.com/rover-001/heald.git
+
+[submodule "brain-mcp"]
+	path = vendors/agent-otel/brain-mcp
+	branch = main
+	url = https://github.com/yash1648/brain-mcp.git
+
+[submodule "ruagent"]
+	path = vendors/agent-otel/ruagent
+	branch = main
+	url = https://github.com/hfldqwe/ruagent.git
+
+[submodule "dukememory"]
+	path = vendors/agent-otel/dukememory
+	branch = main
+	url = https://github.com/danilkryachko/dukememory.git
+
+[submodule "harness-useful-memory"]
+	path = vendors/agent-otel/harness-useful-memory
+	branch = main
+	url = https://github.com/MSpiechowicz/harness-useful-memory.git
+
+[submodule "noema"]
+	path = vendors/agent-otel/noema
+	branch = main
+	url = https://github.com/ZSeven-W/noema.git
+
+[submodule "traka"]
+	path = vendors/agent-otel/traka
+	branch = main
+	url = https://github.com/deeflect/traka.git
+
+[submodule "agent-top"]
+	path = vendors/agent-otel/agent-top
+	branch = main
+	url = https://github.com/kannandreams/agent-top.git
+
+[submodule "realtime-agent-monitor"]
+	path = vendors/agent-otel/realtime-agent-monitor
+	branch = main
+	url = https://github.com/MohammadNaimDahee/realtime-agent-monitor.git
+
+[submodule "cetra"]
+	path = vendors/agent-otel/cetra
+	branch = main
+	url = https://github.com/cetra-ai/cetra.git
+
+[submodule "agent-watcher"]
+	path = vendors/agent-otel/agent-watcher
+	branch = main
+	url = https://github.com/alexgorbatchev/agent-watcher.git
+
+[submodule "agent-status-rust"]
+	path = vendors/agent-otel/agent-status-rust
+	branch = main
+	url = https://github.com/alexgorbatchev/agent-status-rust.git
+
+[submodule "chorust"]
+	path = vendors/agent-otel/chorust
+	branch = main
+	url = https://github.com/chorust/chorust.git
+
+[submodule "aten"]
+	path = vendors/agent-otel/aten
+	branch = main
+	url = https://github.com/Antonlovesdnb/aten.git
+
+[submodule "agentsight"]
+	path = vendors/agent-otel/agentsight
+	branch = master
+	url = https://github.com/eunomia-bpf/agentsight.git
+
+[submodule "project-telescope"]
+	path = vendors/agent-otel/project-telescope
+	branch = main
+	url = https://github.com/microsoft/project-telescope.git
