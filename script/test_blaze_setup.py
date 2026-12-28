@@ -1,0 +1,58 @@
+#!/usr/bin/env python3
+"""Invariants for the blaze dev-loop setup (script/blaze, vendored warp-workflows).
+
+Fast, offline checks only — no `blaze check` (slow, and currently blocked
+upstream on cynic-proc-macros; see AGENTS.md). Run directly.
+"""
+
+from __future__ import annotations
+
+import os
+import subprocess
+import sys
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+def check(cond: bool, message: str) -> None:
+    if not cond:
+        raise AssertionError(message)
+
+
+def main() -> int:
+    cargo_toml = open(os.path.join(ROOT, "warp", "Cargo.toml")).read()
+    check(
+        'warp-workflows = { path = "../vendors/warp-workflows/workflows" }' in cargo_toml,
+        "workspace warp-workflows dep must be the vendored path dep",
+    )
+    check(
+        "warpdotdev/workflows" not in cargo_toml.split("[workspace.dependencies]")[1].split("warp_multi_agent_api")[0],
+        "git source for warp-workflows must be gone (blaze refuses it)",
+    )
+
+    vendored = os.path.join(ROOT, "vendors", "warp-workflows")
+    check(os.path.isfile(os.path.join(vendored, "VENDORED.md")), "missing VENDORED.md")
+    for rel in ("workflows/Cargo.toml", "workflow-types/Cargo.toml", "workflows/build.rs"):
+        check(os.path.isfile(os.path.join(vendored, rel)), f"missing vendored file {rel}")
+    # The case-colliding upstream dirs must be merged: both YAMLs present.
+    macos_specs = os.path.join(vendored, "specs", "macos")
+    for name in ("mac_mouse_acceleration.yaml", "spotlight-indexing.yaml"):
+        check(os.path.isfile(os.path.join(macos_specs, name)), f"missing specs/macos/{name}")
+
+    for script in ("script/blaze", "script/install_blaze"):
+        path = os.path.join(ROOT, script)
+        check(os.path.isfile(path) and os.access(path, os.X_OK), f"{script} must exist and be executable")
+
+    # Wrapper resolves blaze (installing to ~/.blaze/bin if needed) and answers --version.
+    out = subprocess.run(
+        ["./script/blaze", "--version"], cwd=ROOT, capture_output=True, text=True, timeout=300
+    )
+    check(out.returncode == 0, f"./script/blaze --version failed: {out.stderr.strip()}")
+    check("blaze" in out.stdout, f"unexpected blaze version output: {out.stdout.strip()!r}")
+
+    print("blaze setup checks passed")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

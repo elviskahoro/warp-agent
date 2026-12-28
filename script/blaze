@@ -1,0 +1,26 @@
+#!/bin/bash
+#
+# Blaze dev-loop entrypoint (warp-agent level, wraps the warp fork workspace):
+#   warp-agent/script/blaze check|test|run|build [args...]   (from warp-agent/)
+#   ../script/blaze check|test|run|build [args...]           (from warp/)
+#
+# Blaze (https://ix.dev/blaze/install) is an incremental Rust compiler that
+# answers check/build/run/test from Cargo.toml without cargo/rustc. It uses
+# its own pinned toolchain, ignoring rust-toolchain.toml.
+#
+# Scope: dev loop only. NOT a cargo replacement for:
+#   - bundle/release builds (script/macos|linux|windows/bundle need a real
+#     native binary for codesigning; blaze's default build is a JIT
+#     executable, AOT is --aot-experimental)
+#   - feature-selected builds (blaze has no --features flag)
+#   - presubmit lint/format/tests (clippy, cargo fmt, nextest stay cargo)
+#
+# Warp's unsafe code needs --allow-unsafe on check/build/run.
+
+set -e
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+cd "$SCRIPT_DIR/../warp"
+
+source "$SCRIPT_DIR/install_blaze"
+
+exec blaze "$@"

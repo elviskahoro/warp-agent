@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+#
+# Script to install Blaze (https://ix.dev/blaze/install) if it is missing.
+# Blaze is the fast dev-loop compiler for this repo: `blaze check|test|run`
+# in place of the cargo equivalents. Bundle/release builds and presubmit
+# (clippy/fmt/nextest) still use cargo — see AGENTS.md.
+
+set -e
+
+# The installer puts blaze in ${BLAZE_HOME:-~/.blaze}/bin.
+BLAZE_BIN_DIR="${BLAZE_HOME:-$HOME/.blaze}/bin"
+if [[ -d "$BLAZE_BIN_DIR" ]]; then
+  export PATH="$BLAZE_BIN_DIR:$PATH"
+fi
+
+if ! command -v blaze >/dev/null 2>&1; then
+  echo "⬇️  Installing blaze..."
+  curl -fsSL https://ix.dev/blaze | sh
+  if [[ -d "$BLAZE_BIN_DIR" ]]; then
+    export PATH="$BLAZE_BIN_DIR:$PATH"
+  fi
+fi
+
+if ! command -v blaze >/dev/null 2>&1; then
+  echo "⚠️  blaze still not on PATH. Add ${BLAZE_BIN_DIR} to PATH and retry." >&2
+  exit 1
+fi

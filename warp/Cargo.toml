@@ -354,7 +354,10 @@ vec1 = { version = "1.8.0", features = ["serde"] }
 version-compare = "0.1"
 vte = { git = "https://github.com/warpdotdev/vte.git", rev = "4b399c87b63ba88f45709edaa6383fc519f6c900", default-features = false }
 walkdir = "2"
-warp-workflows = { git = "https://github.com/warpdotdev/workflows", rev = "793a98ddda6ef19682aed66364faebd2829f0e01" }
+# Vendored (see ../vendors/warp-workflows/VENDORED.md in warp-agent): blaze refuses the git
+# source because specs/macOS and specs/macos collide on case-insensitive
+# filesystems. Upstream rev 793a98ddda6ef19682aed66364faebd2829f0e01.
+warp-workflows = { path = "../vendors/warp-workflows/workflows" }
 warp_multi_agent_api = { git = "https://github.com/warpdotdev/warp-proto-apis.git", rev = "c70916a6c1b491a5a430b1e9ae839ed14b30b99d" }
 wasm-bindgen = "0.2.89"
 wasm-bindgen-futures = "0.4.42"
