@@ -1,0 +1,194 @@
+---
+title: UPDATE
+description: Modify existing rows in a table
+sidebarTitle: UPDATE
+---
+
+# UPDATE
+
+The `UPDATE` statement modifies the values of columns in existing rows of a table.
+
+## Syntax
+
+```sql
+UPDATE [OR conflict-algorithm] table-name
+SET column-name = expression [, column-name = expression ...]
+[FROM from-clause]
+[WHERE expression]
+[RETURNING result-column [, result-column ...]]
+```
+
+## Description
+
+`UPDATE` changes column values in rows that match the `WHERE` condition. If no `WHERE` clause is provided, all rows in the table are updated.
+
+### Conflict Handling
+
+The optional `OR` clause specifies how to handle constraint violations during the update. When omitted, the default behavior is `ABORT`.
+
+| Algorithm | Behavior |
+|-----------|----------|
+| `ABORT` | Roll back the current statement and return an error. The transaction remains active. This is the default. |
+| `ROLLBACK` | Roll back the entire transaction and return an error. |
+| `FAIL` | Stop at the first constraint violation and return an error, but keep changes made by earlier rows in this statement. |
+| `IGNORE` | Skip the row that caused the constraint violation and continue processing remaining rows. |
+| `REPLACE` | Delete the conflicting row before updating the current row. If a NOT NULL constraint fails and there is no DEFAULT value, the statement behaves as `ABORT`. |
+
+Conflict algorithms do not apply to foreign key violations. If a statement leaves a violation of an immediate foreign key, it fails with `FOREIGN KEY constraint failed` and its changes are undone. In autocommit mode, a violation of a deferred foreign key has the same result. Thus `FAIL` does not keep the changes of a statement that leaves one of these violations.
+
+Conflict algorithms also do not apply to other errors. For example, a STRICT column can refuse a value (`cannot store TEXT value in INTEGER column t.a`), also a value that a statement in a trigger stores. The statement then fails as with `ABORT`, whatever its conflict algorithm: `IGNORE` does not skip the row, and `ROLLBACK` does not end the transaction. In autocommit mode, the changes that the statement made before the error are not kept, also under `FAIL`. In an explicit transaction, these changes can stay, as in SQLite 3.50. For example, after `CREATE TABLE t(a INTEGER, b INTEGER) STRICT; INSERT INTO t VALUES (1, 1), (2, 2); BEGIN; UPDATE t SET b = CASE a WHEN 2 THEN 'x' ELSE 10 END;` the row `(1, 10)` stays changed. To undo such changes, roll back the transaction.
+
+```sql
+UPDATE OR IGNORE employees
+SET department = 'Engineering'
+WHERE department = 'IT';
+```
+
+### SET Clause
+
+The `SET` clause assigns new values to one or more columns. Each assignment consists of a column name, an equals sign, and an expression. The expression can reference other columns of the same row, and it sees the original (pre-update) values of all columns.
+
+```sql
+UPDATE products
+SET price = price * 1.10,
+    updated_at = datetime('now');
+```
+
+Multiple columns can also be set using a parenthesized column list:
+
+```sql
+UPDATE products
+SET (price, updated_at) = (price * 1.10, datetime('now'));
+```
+
+### DEFAULT Keyword in SET
+
+<Info>
+**Turso extension** -- This feature follows the SQL standard (SQL:2016) but is not supported by SQLite. It is the same extension as [`DEFAULT` in INSERT VALUES](/docs/sql-reference/statements/insert#default-keyword-in-values).
+</Info>
+
+The `DEFAULT` keyword can be used in place of the whole expression of an assignment. It sets the column to its default value as defined in the CREATE TABLE statement, or to NULL if no default is defined. It works in the single-column form and for a column in a parenthesized column list, and also in the `DO UPDATE SET` clause of an `ON CONFLICT` upsert.
+
+```sql
+CREATE TABLE tasks (
+  id INTEGER PRIMARY KEY,
+  status TEXT DEFAULT 'pending',
+  priority INTEGER DEFAULT 0
+);
+
+UPDATE tasks SET status = DEFAULT WHERE id = 1;
+
+UPDATE tasks SET (status, priority) = (DEFAULT, 5) WHERE id = 2;
+```
+
+`DEFAULT` is only accepted as the whole expression. An expression that contains it, such as `priority = DEFAULT + 1`, produces an error.
+
+### FROM Clause
+
+The `FROM` clause allows the `UPDATE` to reference other tables. Columns from the joined tables can be used in `SET` expressions and the `WHERE` clause. This is useful for updating a table based on matching rows from another table.
+
+```sql
+UPDATE inventory
+SET quantity = inventory.quantity - order_items.qty
+FROM order_items
+WHERE inventory.product_id = order_items.product_id
+  AND order_items.order_id = 1001;
+```
+
+When the target table also appears in the `FROM` clause, it refers to a second instance of that table that can be used for self-joins.
+
+As in SQLite, an aggregate function in a `SET` expression of an `UPDATE ... FROM` aggregates over all the joined rows. This includes an aggregate in a subquery that names only columns of the target or of the `FROM` tables, such as `(SELECT max(u.v))`. The join then gives one row, so the statement updates at most one target row. Without `FROM`, such an aggregate is an error. The PostgreSQL frontend refuses an aggregate in `SET` also with `FROM`, as PostgreSQL does.
+
+### WHERE Clause
+
+The `WHERE` clause restricts which rows are updated. Only rows where the expression evaluates to true are modified. If the `WHERE` clause is omitted, every row in the table is updated.
+
+### RETURNING Clause
+
+The `RETURNING` clause causes the `UPDATE` statement to return the new values of each modified row. The result columns can be expressions referencing the updated column values.
+
+A column reference in `RETURNING` gives the value that the `UPDATE` wrote, as in SQLite. A foreign key action or a trigger can change the row later in the same statement, for example an `ON UPDATE CASCADE` key that refers to its own table. `RETURNING` does not show that change. A subquery in `RETURNING` runs after the foreign key actions, so it sees the changed table.
+
+If the table has an alias, `RETURNING` names the table by its table name, as in SQLite: after `UPDATE t AS x SET ...`, `RETURNING t.a` works and `RETURNING x.a` fails. The PostgreSQL frontend names the table by its alias, as PostgreSQL does: `RETURNING x.a` works and `RETURNING t.a` fails.
+
+In an `UPDATE ... FROM`, the `RETURNING` clause can name only columns of the target table, as in SQLite. PostgreSQL can also return columns of the `FROM` tables. The PostgreSQL frontend cannot, so `UPDATE t SET b = u.c FROM u WHERE t.a = u.a RETURNING u.c` or `RETURNING u.*` fails with SQLSTATE `0A000` (feature not supported). As in PostgreSQL, a name in `RETURNING` can be a column of the target or of a `FROM` table, so `RETURNING a` fails with SQLSTATE `42702` when both `t` and `u` have a column `a`. In the SQLite frontend, `RETURNING a` returns the column of the target table.
+
+```sql
+UPDATE accounts
+SET balance = balance - 100
+WHERE account_id = 42
+RETURNING account_id, balance;
+-- Returns: 42|900
+```
+
+An `UPDATE` of a virtual table cannot have a `RETURNING` clause. It fails with `UPDATE RETURNING is not available on virtual tables`, as in SQLite.
+
+<Info>
+`ORDER BY` and `LIMIT` clauses are not supported on `UPDATE` statements. This matches default SQLite builds, which only accept them when compiled with `SQLITE_ENABLE_UPDATE_DELETE_LIMIT`. To update a bounded number of rows in a specific order, select the target rows with a subquery:
+
+```sql
+UPDATE logs
+SET archived = 1
+WHERE id IN (SELECT id FROM logs ORDER BY created_at ASC LIMIT 1000);
+```
+</Info>
+
+## Examples
+
+### Update rows matching a condition
+
+```sql
+CREATE TABLE employees (id INTEGER PRIMARY KEY, name TEXT, salary REAL, department TEXT);
+INSERT INTO employees VALUES (1, 'Alice', 90000, 'Engineering');
+INSERT INTO employees VALUES (2, 'Bob', 75000, 'Marketing');
+INSERT INTO employees VALUES (3, 'Carol', 85000, 'Engineering');
+
+UPDATE employees
+SET salary = salary * 1.05
+WHERE department = 'Engineering';
+
+SELECT name, salary FROM employees WHERE department = 'Engineering';
+-- Alice|94500.0
+-- Carol|89250.0
+```
+
+### Update using a join with FROM
+
+```sql
+CREATE TABLE departments (name TEXT PRIMARY KEY, budget REAL);
+INSERT INTO departments VALUES ('Engineering', 500000);
+INSERT INTO departments VALUES ('Marketing', 200000);
+
+CREATE TABLE employees2 (id INTEGER PRIMARY KEY, name TEXT, bonus REAL, dept TEXT);
+INSERT INTO employees2 VALUES (1, 'Alice', 0, 'Engineering');
+INSERT INTO employees2 VALUES (2, 'Bob', 0, 'Marketing');
+
+UPDATE employees2
+SET bonus = departments.budget * 0.01
+FROM departments
+WHERE employees2.dept = departments.name;
+
+SELECT name, bonus FROM employees2;
+-- Alice|5000.0
+-- Bob|2000.0
+```
+
+### Update with RETURNING
+
+```sql
+CREATE TABLE counters (name TEXT PRIMARY KEY, value INTEGER);
+INSERT INTO counters VALUES ('page_views', 41);
+
+UPDATE counters
+SET value = value + 1
+WHERE name = 'page_views'
+RETURNING name, value;
+-- page_views|42
+```
+
+## See Also
+
+- [INSERT](/docs/sql-reference/statements/insert) for adding new rows
+- [DELETE](/docs/sql-reference/statements/delete) for removing rows
+- [INSERT ... ON CONFLICT](/docs/sql-reference/statements/upsert) for conditional insert-or-update operations
+- [SELECT](/docs/sql-reference/statements/select) for querying data

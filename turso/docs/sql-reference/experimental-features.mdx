@@ -1,0 +1,144 @@
+---
+title: Experimental Features
+description: How to enable experimental features in the CLI and each SDK
+sidebarTitle: Experimental Features
+---
+
+# Experimental Features
+
+Some Turso features are still experimental and must be explicitly enabled before use. Experimental features are stable enough for testing but their API may change in future releases.
+
+## Experimental Features List
+
+| Feature | Flag | Description |
+|---------|------|-------------|
+| Views | `views` | [CREATE VIEW](/docs/sql-reference/statements/create-view) and [CREATE MATERIALIZED VIEW](/docs/sql-reference/statements/create-materialized-view) |
+| Encryption | `encryption` | At-rest encryption using [open-time cipher/key options](/docs/sql-reference/pragmas#encryption) |
+| Sync Encryption | `sync_encryption` | Local encryption of synced replicas; also enables `encryption`. See [encrypted sync configuration](https://github.com/tursodatabase/turso/blob/main/sync/ENCRYPTION.md). |
+| Index Methods | `index_method` | [CREATE INDEX ... USING](/docs/sql-reference/statements/create-index#using-clause) for FTS and custom index types |
+| Autovacuum | `autovacuum` | Automatic database file compaction |
+| Vacuum | `vacuum` | In-place [VACUUM](/docs/sql-reference/statements/vacuum) compaction |
+| Attach | `attach` | [ATTACH DATABASE](/docs/sql-reference/statements/attach-database) and [DETACH DATABASE](/docs/sql-reference/statements/detach-database) |
+| Without Rowid | `without_rowid` | `WITHOUT ROWID` tables |
+| Multi-Process WAL | `multiprocess_wal` | [Multi-Process Access](/docs/sql-reference/multiprocess-access) — share a database file between OS processes via a shared WAL coordinator |
+| MVCC Passive Checkpoint | `mvcc_passive_checkpoint` | Passive checkpointing under MVCC (`journal_mode=mvcc`) |
+
+<Info>
+Triggers are no longer experimental as of Turso 0.7 — [CREATE TRIGGER](/docs/sql-reference/statements/create-trigger) and [DROP TRIGGER](/docs/sql-reference/statements/drop-trigger) work without any flag.
+</Info>
+
+<Info>
+Generated columns are no longer experimental. Virtual [`GENERATED ALWAYS AS`](/docs/sql-reference/statements/create-table#generated-always-as) columns work without any flag. The SDKs still accept the `generated_columns` feature name, but it has no effect.
+</Info>
+
+## CLI
+
+Pass `--experimental-<feature>` flags when starting `tursodb`:
+
+```bash
+tursodb --experimental-views database.db
+```
+
+Multiple flags can be combined:
+
+```bash
+tursodb \
+  --experimental-views \
+  --experimental-encryption \
+  --experimental-index-method \
+  --experimental-vacuum \
+  database.db
+```
+
+The encryption flag enables the feature; it does not configure encryption. Supply both cipher and key in the database URI or binding open options. A database's encryption identity and encrypted page layout cannot change after open. Encryption PRAGMA assignments are rejected. Key-bearing CLI URIs can expose credentials through process arguments and shell history.
+
+## Rust SDK
+
+The Rust binding uses a fluent `Builder` API:
+
+```rust
+use turso::Builder;
+
+let db = Builder::new_local("database.db")
+    .experimental_encryption(true)
+    .experimental_materialized_views(true)
+    .experimental_index_method(true)
+    .experimental_vacuum(true)
+    .experimental_autovacuum(true)
+    .experimental_attach(true)
+    .experimental_multiprocess_wal(true)
+    .build()?;
+```
+
+## Python SDK
+
+Pass a comma-separated string to the `experimental_features` parameter:
+
+```python
+import turso
+
+conn = turso.connect(
+    "database.db",
+    experimental_features="views,vacuum",
+)
+```
+
+## JavaScript / Node.js SDK
+
+Pass an array of feature strings to the `experimental` option:
+
+```typescript
+import { Database } from "@tursodatabase/libsql";
+
+const db = new Database("file:database.db", {
+    experimental: ["views", "encryption", "vacuum"],
+});
+```
+
+## Go SDK
+
+Set the `ExperimentalFeatures` field as a comma-separated string:
+
+```go
+db, err := turso.NewDatabase(turso.TursoDatabaseConfig{
+    Path: "database.db",
+    ExperimentalFeatures: "views,vacuum",
+})
+```
+
+The Go driver also supports DSN query parameters:
+
+```go
+db, err := sql.Open("turso", "database.db?experimental=views,vacuum")
+```
+
+## Java SDK
+
+The Java binding currently supports encryption through a dedicated method:
+
+```java
+TursoDB db = TursoDB.createWithEncryption(
+    "jdbc:turso:database.db",
+    "database.db",
+    TursoEncryptionCipher.AEGIS_256,
+    "your-hex-key-here"
+);
+```
+
+Give both the cipher and the key. If you give only one of them, or a key that is not valid for the cipher, the method throws an `SQLException` and does not create the database file.
+
+## .NET SDK
+
+The .NET binding supports encryption through the `Encryption Cipher` and `Encryption Key` connection string options:
+
+```csharp
+using var connection = new TursoConnection(
+    "Data Source=database.db;Encryption Cipher=aegis256;Encryption Key=your-hex-key-here");
+connection.Open();
+```
+
+Give both options. If you give only one of them, `Open()` throws an `InvalidOperationException` and does not create the database file. A value that is empty or has only whitespace counts as not given. A key that is not valid for the cipher also makes `Open()` fail without creating the file.
+
+## See Also
+
+- [Compatibility](/docs/sql-reference/compatibility) for the full feature support matrix

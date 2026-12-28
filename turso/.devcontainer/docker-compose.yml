@@ -1,0 +1,96 @@
+version: "3.9"
+
+services:
+  proxy:
+    build:
+      context: .
+      dockerfile: Dockerfile.squid
+    networks: [sandbox, egress]
+    volumes:
+      - ./squid.conf:/etc/squid/squid.conf:ro
+    healthcheck:
+      test: ["CMD", "nc", "-z", "127.0.0.1", "3128"]
+      interval: 1s
+      timeout: 5s
+      retries: 10
+      start_period: 1s
+  tursodb:
+    depends_on:
+      proxy:
+        condition: service_healthy
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        TZ: ${TZ:-America/Los_Angeles}
+        CLAUDE_CODE_VERSION: "latest"
+        GIT_DELTA_VERSION: "0.18.2"
+        ZSH_IN_DOCKER_VERSION: "1.2.0"
+        GO_VERSION: "1.24.10"
+        RUST_VERSION: "1.88.0"
+        PYTHON_VERSION: "3.11"
+        NVM_VERSION: "0.40.1"
+        NODE_VERSION: "22.13.0"
+    environment:
+      NODE_OPTIONS: "--max-old-space-size=4096"
+      CLAUDE_CONFIG_DIR: "/home/node/.claude"
+      POWERLEVEL9K_DISABLE_GITSTATUS: "true"
+      HTTP_PROXY: "http://proxy:3128"
+      HTTPS_PROXY: "http://proxy:3128"
+      ALL_PROXY: "http://proxy:3128"
+      NO_PROXY: "localhost,127.0.0.1,postgres"
+      # The URL of the postgres service. It is not in PG_DSN: some tests run
+      # random differential sweeps when PG_DSN is set, so `cargo test` would
+      # run them too. Set PG_DSN=$DEVCONTAINER_PG_DSN for a command that needs
+      # PostgreSQL, such as `make -C postgres/conformance run-postgres`.
+      DEVCONTAINER_PG_DSN: "postgres://postgres@postgres:5432/postgres"
+    networks: [sandbox]
+    volumes:
+      - ..:/workspace:delegated
+      # bind the main worktree, in case this is a linked worktree
+      - ${MAIN_GIT_DIR:?run .devcontainer/init-env.sh to generate .devcontainer/.env}:${MAIN_GIT_DIR}:delegated
+      - claude-code-bashhistory:/commandhistory
+
+    cap_add:
+      - NET_ADMIN
+      - NET_RAW
+
+    init: true
+    tty: true
+  # The PostgreSQL server that the tests compare tursopg with. It has the
+  # version in postgres/version and the settings of
+  # postgres/conformance/with-postgres.sh, which cannot start its own server in
+  # this container because the container has no Docker. tursodb does not wait
+  # for it, so a problem with this server does not stop the dev container.
+  postgres:
+    image: mirror.gcr.io/library/postgres:${POSTGRES_VERSION:?run .devcontainer/init-env.sh to generate .devcontainer/.env}
+    environment:
+      POSTGRES_HOST_AUTH_METHOD: trust
+      PGDATA: /pgdata/data
+    tmpfs:
+      - /pgdata
+    command: [
+        "-c", "fsync=off",
+        "-c", "synchronous_commit=off",
+        "-c", "full_page_writes=off",
+        "-c", "wal_level=minimal",
+        "-c", "max_wal_senders=0",
+        "-c", "autovacuum=off",
+        "-c", "jit=off",
+        "-c", "max_connections=500"
+      ]
+    networks: [sandbox]
+    healthcheck:
+      test: ["CMD", "pg_isready", "--host", "127.0.0.1", "--username", "postgres"]
+      interval: 1s
+      timeout: 5s
+      retries: 30
+
+volumes:
+  claude-code-bashhistory:
+  claude-code-config:
+networks:
+  sandbox:
+    internal: true
+  egress:
+    driver: bridge

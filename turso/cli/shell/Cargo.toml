@@ -1,0 +1,31 @@
+[package]
+name = "turso_shell"
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Shared interactive shell helpers for tursodb and tursopg"
+
+[dependencies]
+turso_core = { workspace = true }
+clap = { workspace = true, features = ["derive"] }
+clap_complete = { version = "=4.5.47", features = ["unstable-dynamic"] }
+cfg-if = { workspace = true }
+comfy-table = "7.1.4"
+dirs = "5.0.1"
+libc = "0.2.172"
+nu-ansi-term = { version = "0.50.1", features = ["serde", "derive_serde_style"] }
+rustyline = { version = "15.0.0", default-features = true, features = ["derive"] }
+syntect = { version = "5.3.0", default-features = false, features = ["default-fancy"] }
+tracing = { workspace = true }
+toml = { version = "0.8.20", features = ["preserve_order"] }
+schemars = { version = "0.8.22", features = ["preserve_order"] }
+serde = { workspace = true, features = ["derive"] }
+validator = { version = "0.20.0", features = ["derive"] }
+
+[build-dependencies]
+syntect = { version = "5.3.0", default-features = false, features = ["default-fancy"] }
+
+[lints]
+workspace = true
