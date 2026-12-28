@@ -1,0 +1,26 @@
+[package]
+name = "sql_generation"
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lib]
+path = "lib.rs"
+
+[dependencies]
+hex = { workspace = true }
+serde = { workspace = true, features = ["derive"] }
+turso_core = { workspace = true, features = ["simulator"] }
+rand = { workspace = true }
+rand_chacha = { workspace = true }
+anarchist-readable-name-generator-lib = "0.2.0"
+itertools = { workspace = true }
+anyhow = { workspace = true }
+tracing = { workspace = true }
+schemars = { workspace = true }
+garde = { workspace = true, features = ["derive", "serde"] }
+indexmap = { workspace = true }
+strum = { workspace = true }
+

@@ -1,0 +1,2787 @@
+use super::*;
+use compact_str::CompactString;
+
+/// Reason why [translate_expr_no_constant_opt()] was called.
+#[derive(Debug)]
+pub enum NoConstantOptReason {
+    /// The expression translation involves reusing register(s),
+    /// so hoisting those register assignments is not safe.
+    /// e.g. SELECT COALESCE(1, t.x, NULL) would overwrite 1 with NULL, which is invalid.
+    RegisterReuse,
+    /// IN-list values are inserted into an ephemeral table in a loop.
+    /// Each value reuses the same register, so hoisting would collapse
+    /// all values into the last one.
+    InListEphemeral,
+    /// A BEFORE trigger of the statement assigns to the column, so it writes
+    /// the column's register for each row. A constant that the statement
+    /// loads into that register one time keeps the value that the trigger set
+    /// for an earlier row.
+    TriggerAssignment,
+}
+
+/// Controls how binary expressions are emitted.
+///
+/// This makes scalar and row-valued paths explicit:
+/// - scalar binary expressions use mode to pick either value emission or conditional jump emission
+/// - row-valued binary expressions always emit a value register first, then optionally a conditional jump
+#[derive(Clone, Copy)]
+pub(super) enum BinaryEmitMode {
+    Value,
+    Condition(ConditionMetadata),
+}
+
+/// Translate an expression into bytecode via [translate_expr()], and forbid any constant values from being hoisted
+/// into the beginning of the program. This is a good idea in most cases where
+/// a register will end up being reused e.g. in a coroutine.
+pub fn translate_expr_no_constant_opt(
+    program: &mut ProgramBuilder,
+    referenced_tables: Option<&TableReferences>,
+    expr: &ast::Expr,
+    target_register: usize,
+    resolver: &Resolver,
+    deopt_reason: NoConstantOptReason,
+) -> Result<usize> {
+    tracing::debug!(
+        "translate_expr_no_constant_opt: expr={:?}, deopt_reason={:?}",
+        expr,
+        deopt_reason
+    );
+    let next_span_idx = program.constants_in_place_start();
+    let translated = translate_expr(program, referenced_tables, expr, target_register, resolver)?;
+    program.constant_spans_invalidate_after(next_span_idx);
+    Ok(translated)
+}
+
+/// Resolve an expression to a register, reusing an existing register when possible.
+///
+/// Unlike `translate_expr`, this does not require a pre-allocated target register.
+/// If the expression is found in the `expr_to_reg_cache`, the cached register is
+/// returned directly without emitting a Copy instruction. If an equal constant
+/// was already moved to the init section by this function, its register is
+/// returned. Otherwise, a new register is allocated and the expression is
+/// translated into it.
+///
+/// Callers MUST use the returned register, and MUST NOT write to it — they
+/// cannot assume a specific destination.
+#[must_use = "the returned register must be used, because that is where the expression value is stored"]
+pub fn resolve_expr(
+    program: &mut ProgramBuilder,
+    referenced_tables: Option<&TableReferences>,
+    expr: &ast::Expr,
+    resolver: &Resolver,
+) -> Result<usize> {
+    if let Some(reg) = resolver.resolve_cached_expr_reg(expr) {
+        return Ok(reg);
+    }
+    // As in SQLite, a constant that calls a function is not reused.
+    let reusable = expr.is_constant(resolver)
+        && !walk::expr_contains_function(
+            expr,
+            &resolver.catalog,
+            |_| true,
+            |typed| !typed.functions().is_empty(),
+        )?;
+    if reusable {
+        if let Some(reg) = program.reusable_constant_register(expr) {
+            return Ok(reg);
+        }
+    }
+    let dest_reg = program.alloc_register();
+    let span_idx = program.constant_spans_next_idx();
+    translate_expr(program, referenced_tables, expr, dest_reg, resolver)?;
+    if reusable {
+        program.add_reusable_constant(expr, dest_reg, span_idx);
+    }
+    Ok(dest_reg)
+}
+
+/// Translate an expression into bytecode.
+#[turso_macros::trace_stack]
+pub fn translate_expr(
+    program: &mut ProgramBuilder,
+    referenced_tables: Option<&TableReferences>,
+    expr: &ast::Expr,
+    target_register: usize,
+    resolver: &Resolver,
+) -> Result<usize> {
+    let mut constant_span = None;
+    let mut run_once = None;
+    if expr.is_constant(resolver) {
+        if program.constant_span_is_open() {
+            // The parent expression is already hoisted together with this one.
+        } else if resolver
+            .facts()
+            .values
+            .evaluates_failing_constants_when_reached
+            && expression_can_fail_on_input(expr, &ExprContext::new(referenced_tables, resolver))
+        {
+            // Like SQLite's sqlite3ExprCodeRunJustOnce(): a constant that can raise an
+            // error must not run before the code that uses it is reached, e.g.
+            // `SELECT abs(-9223372036854775808) FROM t` returns no rows when t is empty.
+            // Evaluate it in place, only the first time it is reached.
+            if !program.constants_in_place() {
+                let skip = program.allocate_label();
+                program.emit_insn(Insn::Once {
+                    target_pc_when_reentered: skip,
+                });
+                run_once = Some((skip, program.constants_in_place_start()));
+            }
+        } else {
+            constant_span = Some(program.constant_span_start());
+        }
+    } else {
+        program.constant_span_end_all();
+    }
+
+    if let Some(cached) = resolver.resolve_cached_expr_reg(expr) {
+        program.emit_insn(Insn::Copy {
+            src_reg: cached,
+            dst_reg: target_register,
+            extra_amount: 0,
+        });
+    } else if !try_emit_expression_index_value_if_any(
+        program,
+        referenced_tables,
+        expr,
+        target_register,
+        resolver,
+    )? {
+        program.compile_nested_expr(|program| {
+            translate_expr_by_kind(program, referenced_tables, expr, target_register, resolver)
+        })?;
+    }
+
+    if let Some(span) = constant_span {
+        program.constant_span_end(span);
+    }
+    if let Some((skip, span_idx)) = run_once {
+        program.constant_spans_invalidate_after(span_idx);
+        program.preassign_label_to_next_insn(skip);
+    }
+
+    Ok(target_register)
+}
+
+/// Each kind of expression is translated in its own function, which is never
+/// inlined. Every level of a recursive translation then only pays for the
+/// stack frame of the kind of expression it handles, instead of a frame big
+/// enough for all kinds at once.
+fn translate_expr_by_kind(
+    program: &mut ProgramBuilder,
+    referenced_tables: Option<&TableReferences>,
+    expr: &ast::Expr,
+    target_register: usize,
+    resolver: &Resolver,
+) -> Result<usize> {
+    resolver.typing.assert_no_untyped_nodes(expr);
+    match expr {
+        // The typer wrote the node, and the dialect provides its functions.
+        ast::Expr::Typed(typed) => typed::translate_typed_node(
+            program,
+            referenced_tables,
+            expr,
+            typed,
+            target_register,
+            resolver,
+        ),
+        ast::Expr::SubqueryResult { .. } => translate_subquery_result_expr(
+            program,
+            referenced_tables,
+            expr,
+            target_register,
+            resolver,
+        ),
+        ast::Expr::Between { .. } => {
+            translate_between_expr(program, referenced_tables, expr, target_register, resolver)
+        }
+        ast::Expr::Binary(..) => {
+            translate_binary_expr(program, referenced_tables, expr, target_register, resolver)
+        }
+        ast::Expr::Case { .. } => {
+            translate_case_expr(program, referenced_tables, expr, target_register, resolver)
+        }
+        ast::Expr::Cast { .. } => {
+            translate_cast_expr(program, referenced_tables, expr, target_register, resolver)
+        }
+        ast::Expr::Collate(..) => {
+            translate_collate_expr(program, referenced_tables, expr, target_register, resolver)
+        }
+        ast::Expr::DoublyQualified(_, _, _) => {
+            crate::bail_parse_error!("DoublyQualified should have been rewritten in optimizer")
+        }
+        ast::Expr::Exists(_) => {
+            crate::bail_parse_error!("EXISTS is not supported in this position")
+        }
+        ast::Expr::MergedColumn(_) => {
+            translate_merged_column(program, referenced_tables, expr, target_register, resolver)
+        }
+        ast::Expr::FunctionCall { .. } => translate_function_call_expr(
+            program,
+            referenced_tables,
+            expr,
+            target_register,
+            resolver,
+        ),
+        ast::Expr::FunctionCallStar { .. } => translate_function_call_star_expr(
+            program,
+            referenced_tables,
+            expr,
+            target_register,
+            resolver,
+        ),
+        ast::Expr::Id(_) => translate_id_expr(program, expr, target_register, resolver),
+        ast::Expr::Column { table, .. } if table.is_self_table() => {
+            translate_self_table_column_expr(program, expr, target_register, resolver)
+        }
+        ast::Expr::Column { .. } => {
+            translate_column_expr(program, referenced_tables, expr, target_register, resolver)
+        }
+        ast::Expr::RowId { table, .. } if table.is_self_table() => {
+            translate_self_table_rowid_expr(program, target_register, resolver)
+        }
+        ast::Expr::RowId { .. } => {
+            translate_rowid_expr(program, referenced_tables, expr, target_register)
+        }
+        ast::Expr::InList { .. } => {
+            translate_in_list_expr(program, referenced_tables, expr, target_register, resolver)
+        }
+        ast::Expr::InSelect { .. } => {
+            crate::bail_parse_error!("IN (...subquery) is not supported in this position")
+        }
+        ast::Expr::InTable { .. } => {
+            crate::bail_parse_error!("Table expression is not supported in this position")
+        }
+        ast::Expr::IsNull(_) => {
+            translate_is_null_expr(program, referenced_tables, expr, target_register, resolver)
+        }
+        ast::Expr::Like { .. } => {
+            translate_like_expr(program, referenced_tables, expr, target_register, resolver)
+        }
+        ast::Expr::Literal(lit) => emit_literal(program, lit, target_register),
+        ast::Expr::Unresolved(_) => {
+            unreachable!("name binding replaces each unresolved node")
+        }
+        ast::Expr::Name(_) => {
+            crate::bail_parse_error!("ast::Expr::Name is not supported in this position")
+        }
+        ast::Expr::NotNull(_) => {
+            translate_not_null_expr(program, referenced_tables, expr, target_register, resolver)
+        }
+        ast::Expr::Parenthesized(_) => translate_parenthesized_expr(
+            program,
+            referenced_tables,
+            expr,
+            target_register,
+            resolver,
+        ),
+        ast::Expr::Qualified(_, _) => {
+            unreachable!("Qualified should be resolved to a Column before translation")
+        }
+        ast::Expr::Raise(..) => {
+            translate_raise_expr(program, referenced_tables, expr, target_register, resolver)
+        }
+        ast::Expr::Subquery(_) => {
+            crate::bail_parse_error!("Subquery is not supported in this position")
+        }
+        ast::Expr::Unary(..) => {
+            translate_unary_expr(program, referenced_tables, expr, target_register, resolver)
+        }
+        ast::Expr::Parameter(_) => translate_parameter_expr(program, expr, target_register),
+        ast::Expr::Register { .. } => translate_register_expr(program, expr, target_register),
+        // The value that the enclosing query computed for the aggregate. Like
+        // SQLite (expr.c:5487, TK_AGG_FUNCTION), an aggregate whose query
+        // computes no value for it here is misused.
+        ast::Expr::AggregateOfEnclosingQuery { call, queries_out } => {
+            let Some(cached) = resolver.resolve_aggregate_of_query_reg(call, *queries_out) else {
+                let (ast::Expr::FunctionCall { name, .. }
+                | ast::Expr::FunctionCallStar { name, .. }) = call.as_ref()
+                else {
+                    unreachable!("an aggregate of an enclosing query is a function call");
+                };
+                crate::bail_error!(MisusedAggregate, "misuse of aggregate: {}()", name.as_str());
+            };
+            program.emit_insn(Insn::Copy {
+                src_reg: cached,
+                dst_reg: target_register,
+                extra_amount: 0,
+            });
+            Ok(target_register)
+        }
+        ast::Expr::Default => {
+            crate::bail_parse_error!("DEFAULT is only valid in INSERT VALUES");
+        }
+    }
+}
+
+/// Try to read the value of the expression from an expression index.
+/// Returns false when no expression index has it.
+#[inline(never)]
+fn try_emit_expression_index_value_if_any(
+    program: &mut ProgramBuilder,
+    referenced_tables: Option<&TableReferences>,
+    expr: &ast::Expr,
+    target_register: usize,
+    resolver: &Resolver,
+) -> Result<bool> {
+    if !has_expression_index_values(program, referenced_tables) {
+        return Ok(false);
+    }
+    try_emit_expression_index_value(program, referenced_tables, expr, target_register, resolver)
+}
+
+pub(super) fn has_expression_index_values(
+    program: &ProgramBuilder,
+    referenced_tables: Option<&TableReferences>,
+) -> bool {
+    !program.flags.skip_expression_index_values()
+        && referenced_tables.is_some_and(|tables| {
+            tables
+                .joined_tables()
+                .iter()
+                .any(|t| !t.expression_index_usages.is_empty())
+        })
+}
+
+#[inline(never)]
+fn translate_subquery_result_expr(
+    program: &mut ProgramBuilder,
+    referenced_tables: Option<&TableReferences>,
+    expr: &ast::Expr,
+    target_register: usize,
+    resolver: &Resolver,
+) -> Result<usize> {
+    let ast::Expr::SubqueryResult {
+        lhs,
+        not_in,
+        query_type,
+        ..
+    } = expr
+    else {
+        unreachable!("translate_subquery_result_expr expects Expr::SubqueryResult");
+    };
+    match query_type {
+        SubqueryType::Exists { result_reg } | SubqueryType::Array { result_reg } => {
+            program.emit_insn(Insn::Copy {
+                src_reg: *result_reg,
+                dst_reg: target_register,
+                extra_amount: 0,
+            });
+            Ok(target_register)
+        }
+        SubqueryType::In {
+            cursor_id,
+            tests,
+            scan: true,
+            affinity_str: _,
+        } => typed::emit_in_subquery_scan(
+            program,
+            referenced_tables,
+            resolver,
+            lhs.as_deref().expect("an IN subquery has a left side"),
+            *not_in,
+            (*cursor_id, tests),
+            target_register,
+        ),
+        SubqueryType::In {
+            cursor_id,
+            affinity_str,
+            tests,
+            scan: false,
+        } => {
+            // jump here when we can definitely skip the row (result = 0/false)
+            let label_skip_row = program.allocate_label();
+            // jump here when we can definitely include the row (result = 1/true)
+            let label_include_row = program.allocate_label();
+            // jump here when the result should be NULL (unknown)
+            let label_null_result = program.allocate_label();
+            // jump here when we need to make extra null-related checks
+            let label_null_rewind = program.allocate_label();
+            program.emit_insn(Insn::Integer {
+                value: 0,
+                dest: target_register,
+            });
+            // For NOT IN: empty ephemeral or no all-NULL row means TRUE (include)
+            // For IN: empty ephemeral or no all-NULL row means FALSE (skip)
+            let label_on_no_null = if *not_in {
+                label_include_row
+            } else {
+                label_skip_row
+            };
+
+            if !tests.is_empty() {
+                // A typed dialect does not compute the left side when the subquery has no row.
+                // Example: `1 / a IN (SELECT 1 WHERE false)` is false when `a` is 0.
+                program.emit_insn(Insn::Rewind {
+                    cursor_id: *cursor_id,
+                    pc_if_empty: label_on_no_null,
+                });
+            }
+            let lhs_columns = in_operand_columns(lhs.as_ref().unwrap())?;
+            let lhs_column_count = lhs_columns.len();
+            let lhs_column_regs_start = program.alloc_registers(lhs_column_count);
+            for (i, lhs_column) in lhs_columns.iter().enumerate() {
+                translate_expr(
+                    program,
+                    referenced_tables,
+                    lhs_column,
+                    lhs_column_regs_start + i,
+                    resolver,
+                )?;
+            }
+            // The NULL checks come after every column is loaded, because the
+            // scan at label_null_rewind compares all of them.
+            for i in 0..lhs_column_count {
+                // If LHS is NULL, we need to check if ephemeral is empty first.
+                // - If empty: IN returns FALSE, NOT IN returns TRUE
+                // - If not empty: result is NULL (unknown)
+                // Jump to label_null_rewind which does Rewind and handles empty case.
+                //
+                // Always emit this check even for NOT NULL columns because NullRow
+                // (used in ungrouped aggregates when no rows match) overrides all
+                // column values to NULL regardless of the NOT NULL constraint.
+                program.emit_insn(Insn::IsNull {
+                    reg: lhs_column_regs_start + i,
+                    target_pc: label_null_rewind,
+                });
+            }
+
+            // Only emit Affinity instruction if there's meaningful affinity to apply
+            // (i.e., not all BLOB/NONE affinity)
+            if affinity_str
+                .chars()
+                .map(Affinity::from_char)
+                .any(|a| a != Affinity::Blob)
+            {
+                if let Ok(count) = std::num::NonZeroUsize::try_from(lhs_column_count) {
+                    program.emit_insn(Insn::Affinity {
+                        start_reg: lhs_column_regs_start,
+                        count,
+                        affinities: CompactString::from(affinity_str.as_str()),
+                    });
+                }
+            }
+
+            if *not_in {
+                // NOT IN: skip row if value is found
+                program.emit_insn(Insn::Found {
+                    cursor_id: *cursor_id,
+                    target_pc: label_skip_row,
+                    record_reg: lhs_column_regs_start,
+                    num_regs: lhs_column_count,
+                });
+            } else {
+                // IN: if value found, include row; otherwise check for NULLs
+                program.emit_insn(Insn::NotFound {
+                    cursor_id: *cursor_id,
+                    target_pc: label_null_rewind,
+                    record_reg: lhs_column_regs_start,
+                    num_regs: lhs_column_count,
+                });
+                program.emit_insn(Insn::Goto {
+                    target_pc: label_include_row,
+                });
+            }
+
+            if lhs_column_count == 1 {
+                program.preassign_label_to_next_insn(label_null_rewind);
+                program.emit_insn(Insn::Rewind {
+                    cursor_id: *cursor_id,
+                    pc_if_empty: label_on_no_null,
+                });
+                program.emit_insn(Insn::IsNull {
+                    reg: lhs_column_regs_start,
+                    target_pc: label_null_result,
+                });
+                let first_value_reg = program.alloc_register();
+                program.emit_insn(Insn::Column {
+                    cursor_id: *cursor_id,
+                    column: 0,
+                    dest: first_value_reg,
+                    default: None,
+                });
+                program.emit_insn(Insn::IsNull {
+                    reg: first_value_reg,
+                    target_pc: label_null_result,
+                });
+                program.emit_insn(Insn::Goto {
+                    target_pc: label_on_no_null,
+                });
+            } else {
+                // Null checking loop: scan ephemeral for any all-NULL tuples.
+                // If found, result is NULL (unknown). If not found, result depends on IN vs NOT IN.
+                let label_null_checks_loop_start = program.allocate_label();
+                let label_null_checks_next = program.allocate_label();
+                program.preassign_label_to_next_insn(label_null_rewind);
+                program.emit_insn(Insn::Rewind {
+                    cursor_id: *cursor_id,
+                    pc_if_empty: label_on_no_null,
+                });
+                program.preassign_label_to_next_insn(label_null_checks_loop_start);
+                let column_check_reg = program.alloc_register();
+                for (i, affinity) in affinity_str.chars().map(Affinity::from_char).enumerate() {
+                    program.emit_insn(Insn::Column {
+                        cursor_id: *cursor_id,
+                        column: i,
+                        dest: column_check_reg,
+                        default: None,
+                    });
+                    // Ne with NULL operand does NOT jump (comparison is NULL/unknown).
+                    // Like SQLite, this compares with the collation of the left side alone.
+                    // A typed IN compares with the collation of the ephemeral index column. The
+                    // probe uses the same collation, so both find the same values equal.
+                    let collation = if tests.is_empty() {
+                        ExprContext::new(referenced_tables, resolver)
+                            .expr_collation(lhs_columns[i])?
+                    } else {
+                        let Some(crate::CursorType::BTreeIndex(index)) =
+                            program.get_cursor_type(*cursor_id)
+                        else {
+                            unreachable!("an IN subquery reads an ephemeral index");
+                        };
+                        index.columns[i].collation.clone()
+                    };
+                    program.emit_insn(Insn::Ne {
+                        lhs: lhs_column_regs_start + i,
+                        rhs: column_check_reg,
+                        target_pc: label_null_checks_next,
+                        flags: CmpInsFlags::default().with_affinity(affinity),
+                        collation,
+                    });
+                }
+                // All Ne comparisons fell through -> this row has all NULLs -> result is NULL
+                program.emit_insn(Insn::Goto {
+                    target_pc: label_null_result,
+                });
+                program.preassign_label_to_next_insn(label_null_checks_next);
+                program.emit_insn(Insn::Next {
+                    cursor_id: *cursor_id,
+                    pc_if_next: label_null_checks_loop_start,
+                    fullscan: false,
+                    is_index: false,
+                });
+                // Loop exhausted without finding all-NULL row
+                program.emit_insn(Insn::Goto {
+                    target_pc: label_on_no_null,
+                });
+            }
+            // Final result handling:
+            // label_include_row: result = 1 (TRUE)
+            // label_skip_row: result = 0 (FALSE)
+            // label_null_result: result = NULL (unknown)
+            let label_done = program.allocate_label();
+            program.preassign_label_to_next_insn(label_include_row);
+            program.emit_insn(Insn::Integer {
+                value: 1,
+                dest: target_register,
+            });
+            program.emit_insn(Insn::Goto {
+                target_pc: label_done,
+            });
+            program.preassign_label_to_next_insn(label_skip_row);
+            program.emit_insn(Insn::Integer {
+                value: 0,
+                dest: target_register,
+            });
+            program.emit_insn(Insn::Goto {
+                target_pc: label_done,
+            });
+            program.preassign_label_to_next_insn(label_null_result);
+            program.emit_insn(Insn::Null {
+                dest: target_register,
+                dest_end: None,
+            });
+            program.preassign_label_to_next_insn(label_done);
+            Ok(target_register)
+        }
+        SubqueryType::RowValue {
+            result_reg_start,
+            num_regs,
+            column,
+            row_count_reg,
+        } => {
+            if *num_regs != 1 {
+                return Err(resolver.catalog.dialect.refusal_error(
+                    crate::dialect::Refusal::ScalarSubqueryColumnCount {
+                        columns: *num_regs,
+                        in_result_list: false,
+                    },
+                ));
+            }
+            if let Some(row_count_reg) = *row_count_reg {
+                program.emit_insn(Insn::HaltIfNull {
+                    constraint_info: None,
+                    target_reg: row_count_reg,
+                    err_code: SQLITE_ERROR,
+                    description: CompactString::const_new(
+                        "more than one row returned by a subquery used as an expression",
+                    ),
+                    on_error: crate::error::ErrorAction::Abort,
+                });
+            }
+            program.emit_insn(Insn::Copy {
+                src_reg: result_reg_start + column,
+                dst_reg: target_register,
+                extra_amount: 0,
+            });
+            Ok(target_register)
+        }
+    }
+}
+
+#[inline(never)]
+fn translate_binary_expr(
+    program: &mut ProgramBuilder,
+    referenced_tables: Option<&TableReferences>,
+    expr: &ast::Expr,
+    target_register: usize,
+    resolver: &Resolver,
+) -> Result<usize> {
+    let ast::Expr::Binary(e1, op, e2) = expr else {
+        unreachable!("translate_binary_expr expects Expr::Binary");
+    };
+    // Handle IS TRUE/IS FALSE/IS NOT TRUE/IS NOT FALSE specially.
+    // These use truth semantics (only non-zero numbers are truthy) rather than equality.
+    if matches!(op, ast::Operator::Is | ast::Operator::IsNot) {
+        if let Some(is_true_literal) = truth_test_rhs(e2) {
+            return translate_truth_test_expr(
+                program,
+                referenced_tables,
+                e1,
+                *op == ast::Operator::IsNot,
+                is_true_literal,
+                target_register,
+                resolver,
+            );
+        }
+    }
+
+    binary_expr_shared(
+        program,
+        referenced_tables,
+        e1,
+        e2,
+        op,
+        target_register,
+        resolver,
+        BinaryEmitMode::Value,
+    )?;
+    Ok(target_register)
+}
+
+#[inline(never)]
+fn translate_truth_test_expr(
+    program: &mut ProgramBuilder,
+    referenced_tables: Option<&TableReferences>,
+    operand: &ast::Expr,
+    is_not: bool,
+    is_true_literal: bool,
+    target_register: usize,
+    resolver: &Resolver,
+) -> Result<usize> {
+    let reg = program.alloc_register();
+    translate_expr(program, referenced_tables, operand, reg, resolver)?;
+    // For NULL: IS variants return 0, IS NOT variants return 1
+    // For non-NULL: IS TRUE/IS NOT FALSE return truthy, IS FALSE/IS NOT TRUE return !truthy
+    program.emit_insn(Insn::IsTrue {
+        reg,
+        dest: target_register,
+        null_value: is_not,
+        invert: is_not == is_true_literal,
+    });
+    Ok(target_register)
+}
+
+#[inline(never)]
+fn translate_case_expr(
+    program: &mut ProgramBuilder,
+    referenced_tables: Option<&TableReferences>,
+    expr: &ast::Expr,
+    target_register: usize,
+    resolver: &Resolver,
+) -> Result<usize> {
+    let ast::Expr::Case {
+        base,
+        when_then_pairs,
+        else_expr,
+    } = expr
+    else {
+        unreachable!("translate_case_expr expects Expr::Case");
+    };
+    // There's two forms of CASE, one which checks a base expression for equality
+    // against the WHEN values, and returns the corresponding THEN value if it matches:
+    //   CASE 2 WHEN 1 THEN 'one' WHEN 2 THEN 'two' ELSE 'many' END
+    // And one which evaluates a series of boolean predicates:
+    //   CASE WHEN is_good THEN 'good' WHEN is_bad THEN 'bad' ELSE 'okay' END
+    // This just changes which sort of branching instruction to issue, after we
+    // generate the expression if needed.
+    let return_label = program.allocate_label();
+    let mut next_case_label = program.allocate_label();
+    // Only allocate a reg to hold the base expression if one was provided.
+    // And base_reg then becomes the flag we check to see which sort of
+    // case statement we're processing.
+    let base_reg = base.as_ref().map(|_| program.alloc_register());
+    let expr_reg = program.alloc_register();
+    if let Some(base_expr) = base {
+        translate_expr(
+            program,
+            referenced_tables,
+            base_expr,
+            base_reg.unwrap(),
+            resolver,
+        )?;
+    };
+    for (when_expr, then_expr) in when_then_pairs {
+        let when_reg = translate_expr_no_constant_opt(
+            program,
+            referenced_tables,
+            when_expr,
+            expr_reg,
+            resolver,
+            NoConstantOptReason::RegisterReuse,
+        )?;
+        match base_reg {
+            // CASE 1 WHEN 0 THEN 0 ELSE 1 becomes 1==0, Ne branch to next clause
+            Some(base_reg) => program.emit_insn(Insn::Ne {
+                lhs: base_reg,
+                rhs: when_reg,
+                target_pc: next_case_label,
+                // A NULL result is considered untrue when evaluating WHEN terms.
+                flags: CmpInsFlags::default()
+                    .jump_if_null()
+                    .with_affinity(comparison_affinity(
+                        base.as_deref()
+                            .expect("base_reg is set only with a base expression"),
+                        when_expr.as_ref(),
+                        &ExprContext::new(referenced_tables, resolver),
+                    )),
+                collation: comparison_collation(
+                    base.as_deref()
+                        .expect("base_reg is set only with a base expression"),
+                    when_expr,
+                    &ExprContext::new(referenced_tables, resolver),
+                )?,
+            }),
+            // CASE WHEN 0 THEN 0 ELSE 1 becomes ifnot 0 branch to next clause
+            None => program.emit_insn(Insn::IfNot {
+                reg: when_reg,
+                target_pc: next_case_label,
+                jump_if_null: true,
+            }),
+        };
+        // THEN...
+        translate_expr_no_constant_opt(
+            program,
+            referenced_tables,
+            then_expr,
+            target_register,
+            resolver,
+            NoConstantOptReason::RegisterReuse,
+        )?;
+        program.emit_insn(Insn::Goto {
+            target_pc: return_label,
+        });
+        // This becomes either the next WHEN, or in the last WHEN/THEN, we're
+        // assured to have at least one instruction corresponding to the ELSE immediately follow.
+        program.preassign_label_to_next_insn(next_case_label);
+        next_case_label = program.allocate_label();
+    }
+    match else_expr {
+        Some(expr) => {
+            translate_expr_no_constant_opt(
+                program,
+                referenced_tables,
+                expr,
+                target_register,
+                resolver,
+                NoConstantOptReason::RegisterReuse,
+            )?;
+        }
+        // If ELSE isn't specified, it means ELSE null.
+        None => {
+            program.emit_insn(Insn::Null {
+                dest: target_register,
+                dest_end: None,
+            });
+        }
+    };
+    program.preassign_label_to_next_insn(return_label);
+    Ok(target_register)
+}
+
+#[inline(never)]
+fn translate_cast_expr(
+    program: &mut ProgramBuilder,
+    referenced_tables: Option<&TableReferences>,
+    expr: &ast::Expr,
+    target_register: usize,
+    resolver: &Resolver,
+) -> Result<usize> {
+    let ast::Expr::Cast { expr, type_name } = expr else {
+        unreachable!("translate_cast_expr expects Expr::Cast");
+    };
+    let type_name = type_name.as_ref();
+    translate_expr(program, referenced_tables, expr, target_register, resolver)?;
+
+    let cast_type_name = type_name.as_ref().map(|tn| crate::util::dequote(&tn.name));
+
+    // SQLite allows CAST(x AS) without a type name, treating it as NUMERIC affinity
+    let type_affinity = cast_type_name
+        .map(|name| Affinity::of_written_type(&name))
+        .unwrap_or(Affinity::Numeric);
+    program.emit_insn(Insn::Cast {
+        reg: target_register,
+        affinity: type_affinity,
+    });
+    Ok(target_register)
+}
+
+#[inline(never)]
+fn translate_collate_expr(
+    program: &mut ProgramBuilder,
+    referenced_tables: Option<&TableReferences>,
+    expr: &ast::Expr,
+    target_register: usize,
+    resolver: &Resolver,
+) -> Result<usize> {
+    let ast::Expr::Collate(expr, collation) = expr else {
+        unreachable!("translate_collate_expr expects Expr::Collate");
+    };
+    // COLLATE does not change the value. Comparisons read the collation from
+    // the expression tree; resolving it here only rejects unknown names.
+    translate_expr(program, referenced_tables, expr, target_register, resolver)?;
+    resolver.resolve_collation(collation.as_str())?;
+    Ok(target_register)
+}
+
+#[inline(never)]
+fn translate_function_call_expr(
+    program: &mut ProgramBuilder,
+    referenced_tables: Option<&TableReferences>,
+    expr: &ast::Expr,
+    target_register: usize,
+    resolver: &Resolver,
+) -> Result<usize> {
+    let ast::Expr::FunctionCall {
+        name,
+        distinctness: _,
+        args,
+        filter_over,
+        order_by: _,
+        within_group: _,
+        schema_expr,
+        ..
+    } = expr
+    else {
+        unreachable!("translate_function_call_expr expects Expr::FunctionCall");
+    };
+    let args_count = args.len();
+    let Some(func) = resolver.resolve_function(name.as_str(), args_count)? else {
+        crate::bail_error!(UndefinedFunction, "no such function: {}", name.as_str());
+    };
+    let collation = if func.needs_collation() {
+        first_collation(
+            args.iter()
+                .map(|arg| (arg.as_ref(), ExprContext::new(referenced_tables, resolver))),
+        )?
+    } else {
+        CollationSeq::BINARY
+    };
+    let func_ctx = FuncCtx {
+        pure_call: schema_expr
+            .0
+            .filter(|kind| *kind != ast::SchemaExprKind::ColumnDefault),
+        func,
+        arg_count: crate::vdbe::insn::to_u32(args_count),
+        collation,
+    };
+    // Most functions evaluate their arguments into consecutive registers and
+    // then call the function on those registers.
+    let translate_call = |program: &mut ProgramBuilder| {
+        translate_function(
+            program,
+            args,
+            referenced_tables,
+            resolver,
+            target_register,
+            func_ctx.clone(),
+        )
+    };
+
+    match &func_ctx.func {
+        // An aggregate that no query computes, as SQLite's TK_AGG_FUNCTION
+        // with no AggInfo (expr.c).
+        func if func.is_aggregate() && filter_over.over_clause.is_none() => {
+            crate::bail_error!(MisusedAggregate, "misuse of aggregate: {}()", name.as_str())
+        }
+        func if func.is_aggregate() => {
+            crate::bail_error!(
+                MisusedWindowFunction,
+                "misuse of window function {}()",
+                name.as_str()
+            )
+        }
+        Func::Agg(_) => unreachable!("is_aggregate() is true for every built-in aggregate"),
+        Func::Window(_) => {
+            crate::bail_error!(
+                MisusedWindowFunction,
+                "misuse of window function {}()",
+                name.as_str()
+            )
+        }
+        Func::External(_) => {
+            let regs = program.alloc_registers(args_count);
+            for (i, arg_expr) in args.iter().enumerate() {
+                translate_expr(program, referenced_tables, arg_expr, regs + i, resolver)?;
+            }
+
+            // Use shared function call helper
+            let arg_registers: Vec<usize> = (regs..regs + args_count).collect();
+            emit_function_call(program, func_ctx, &arg_registers, target_register)?;
+
+            Ok(target_register)
+        }
+        #[cfg(feature = "json")]
+        Func::Json(j) => match j {
+            JsonFunc::Json | JsonFunc::Jsonb | JsonFunc::JsonQuote => {
+                expect_arguments_exact!(args, 1, j);
+                translate_call(program)
+            }
+            JsonFunc::JsonArray
+            | JsonFunc::JsonbArray
+            | JsonFunc::JsonExtract
+            | JsonFunc::JsonSet
+            | JsonFunc::JsonbSet
+            | JsonFunc::JsonbExtract
+            | JsonFunc::JsonReplace
+            | JsonFunc::JsonbReplace
+            | JsonFunc::JsonbRemove
+            | JsonFunc::JsonInsert
+            | JsonFunc::JsonbInsert => translate_call(program),
+            JsonFunc::JsonArrowExtract | JsonFunc::JsonArrowShiftExtract => {
+                unreachable!("These two functions are only reachable via the -> and ->> operators")
+            }
+            JsonFunc::JsonArrayLength
+            | JsonFunc::JsonType
+            | JsonFunc::JsonValid
+            | JsonFunc::JsonPretty => {
+                expect_arguments_max!(args, 2, j);
+                translate_call(program)
+            }
+            JsonFunc::JsonErrorPosition => {
+                if args.len() != 1 {
+                    crate::bail_parse_error!(
+                        "{} function with not exactly 1 argument",
+                        j.to_string()
+                    );
+                }
+                translate_call(program)
+            }
+            JsonFunc::JsonObject | JsonFunc::JsonbObject => {
+                expect_arguments_even!(args, j);
+                translate_call(program)
+            }
+            JsonFunc::JsonPatch | JsonFunc::JsonbPatch => {
+                expect_arguments_exact!(args, 2, j);
+                translate_call(program)
+            }
+            JsonFunc::JsonRemove => {
+                let start_reg = program.alloc_registers(args.len().max(1));
+                for (i, arg) in args.iter().enumerate() {
+                    // register containing result of each argument expression
+                    translate_expr(program, referenced_tables, arg, start_reg + i, resolver)?;
+                }
+                program.emit_insn(Insn::Function {
+                    constant_mask: 0,
+                    start_reg: crate::vdbe::insn::to_u32(start_reg),
+                    dest: crate::vdbe::insn::to_u32(target_register),
+                    func: func_ctx,
+                });
+                Ok(target_register)
+            }
+        },
+        Func::Vector(vector_func) => {
+            let &[arg_count] = vector_func.arities() else {
+                unreachable!("each vector function takes one fixed number of arguments");
+            };
+            expect_arguments_exact!(args, arg_count as usize, vector_func);
+            translate_call(program)
+        }
+        Func::Scalar(srf) => {
+            match srf {
+                ScalarFunc::Cast => {
+                    unreachable!("this is always ast::Expr::Cast")
+                }
+                // Arity is checked at bind time.
+                ScalarFunc::Changes | ScalarFunc::TotalChanges => {
+                    if !args.is_empty() {
+                        crate::bail_parse_error!("{} function with more than 0 arguments", srf);
+                    }
+                    let start_reg = program.alloc_register();
+                    program.emit_insn(Insn::Function {
+                        constant_mask: 0,
+                        start_reg: crate::vdbe::insn::to_u32(start_reg),
+                        dest: crate::vdbe::insn::to_u32(target_register),
+                        func: func_ctx,
+                    });
+                    Ok(target_register)
+                }
+                ScalarFunc::Coalesce => {
+                    let args = expect_arguments_min!(args, 2, srf);
+
+                    // coalesce function is implemented as a series of not null checks
+                    // whenever a not null check succeeds, we jump to the end of the series
+                    let label_coalesce_end = program.allocate_label();
+                    for (index, arg) in args.iter().enumerate() {
+                        let reg = translate_expr_no_constant_opt(
+                            program,
+                            referenced_tables,
+                            arg,
+                            target_register,
+                            resolver,
+                            NoConstantOptReason::RegisterReuse,
+                        )?;
+                        if index < args.len() - 1 {
+                            program.emit_insn(Insn::NotNull {
+                                reg,
+                                target_pc: label_coalesce_end,
+                            });
+                        }
+                    }
+                    program.preassign_label_to_next_insn(label_coalesce_end);
+
+                    Ok(target_register)
+                }
+                ScalarFunc::LastInsertRowid => {
+                    let regs = program.alloc_register();
+                    program.emit_insn(Insn::Function {
+                        constant_mask: 0,
+                        start_reg: crate::vdbe::insn::to_u32(regs),
+                        dest: crate::vdbe::insn::to_u32(target_register),
+                        func: func_ctx,
+                    });
+                    Ok(target_register)
+                }
+                ScalarFunc::Concat => {
+                    if args.is_empty() {
+                        crate::bail_parse_error!(
+                            "wrong number of arguments to function {}()",
+                            srf.to_string()
+                        );
+                    };
+                    translate_call(program)
+                }
+                ScalarFunc::ConcatWs => {
+                    if args.len() < 2 {
+                        crate::bail_parse_error!(
+                            "wrong number of arguments to function {}()",
+                            srf.to_string()
+                        );
+                    }
+
+                    let temp_register = program.alloc_registers(args.len() + 1);
+                    for (i, arg) in args.iter().enumerate() {
+                        translate_expr(
+                            program,
+                            referenced_tables,
+                            arg,
+                            temp_register + i + 1,
+                            resolver,
+                        )?;
+                    }
+                    program.emit_insn(Insn::Function {
+                        constant_mask: 0,
+                        start_reg: crate::vdbe::insn::to_u32(temp_register + 1),
+                        dest: crate::vdbe::insn::to_u32(temp_register),
+                        func: func_ctx,
+                    });
+
+                    program.emit_insn(Insn::Copy {
+                        src_reg: temp_register,
+                        dst_reg: target_register,
+                        extra_amount: 0,
+                    });
+                    Ok(target_register)
+                }
+                ScalarFunc::IfNull => {
+                    if args.len() != 2 {
+                        crate::bail_parse_error!(
+                            "{} function requires exactly 2 arguments",
+                            srf.to_string()
+                        );
+                    }
+                    let temp_reg = program.alloc_register();
+                    translate_expr_no_constant_opt(
+                        program,
+                        referenced_tables,
+                        &args[0],
+                        temp_reg,
+                        resolver,
+                        NoConstantOptReason::RegisterReuse,
+                    )?;
+                    let before_copy_label = program.allocate_label();
+                    program.emit_insn(Insn::NotNull {
+                        reg: temp_reg,
+                        target_pc: before_copy_label,
+                    });
+
+                    translate_expr_no_constant_opt(
+                        program,
+                        referenced_tables,
+                        &args[1],
+                        temp_reg,
+                        resolver,
+                        NoConstantOptReason::RegisterReuse,
+                    )?;
+                    program.preassign_label_to_next_insn(before_copy_label);
+                    program.emit_insn(Insn::Copy {
+                        src_reg: temp_reg,
+                        dst_reg: target_register,
+                        extra_amount: 0,
+                    });
+
+                    Ok(target_register)
+                }
+                ScalarFunc::Iif => {
+                    let args = expect_arguments_min!(args, 2, srf);
+
+                    let iif_end_label = program.allocate_label();
+                    let condition_reg = program.alloc_register();
+
+                    for pair in args.chunks_exact(2) {
+                        let condition_expr = &pair[0];
+                        let value_expr = &pair[1];
+                        let next_check_label = program.allocate_label();
+
+                        translate_expr_no_constant_opt(
+                            program,
+                            referenced_tables,
+                            condition_expr,
+                            condition_reg,
+                            resolver,
+                            NoConstantOptReason::RegisterReuse,
+                        )?;
+
+                        program.emit_insn(Insn::IfNot {
+                            reg: condition_reg,
+                            target_pc: next_check_label,
+                            jump_if_null: true,
+                        });
+
+                        translate_expr_no_constant_opt(
+                            program,
+                            referenced_tables,
+                            value_expr,
+                            target_register,
+                            resolver,
+                            NoConstantOptReason::RegisterReuse,
+                        )?;
+                        program.emit_insn(Insn::Goto {
+                            target_pc: iif_end_label,
+                        });
+
+                        program.preassign_label_to_next_insn(next_check_label);
+                    }
+
+                    if args.len() % 2 != 0 {
+                        translate_expr_no_constant_opt(
+                            program,
+                            referenced_tables,
+                            args.last().unwrap(),
+                            target_register,
+                            resolver,
+                            NoConstantOptReason::RegisterReuse,
+                        )?;
+                    } else {
+                        program.emit_insn(Insn::Null {
+                            dest: target_register,
+                            dest_end: None,
+                        });
+                    }
+
+                    program.preassign_label_to_next_insn(iif_end_label);
+                    Ok(target_register)
+                }
+
+                ScalarFunc::Glob | ScalarFunc::Like => {
+                    if args.len() < 2 {
+                        crate::bail_parse_error!(
+                            "{} function with less than 2 arguments",
+                            srf.to_string()
+                        );
+                    }
+                    translate_call(program)
+                }
+                ScalarFunc::Abs
+                | ScalarFunc::Lower
+                | ScalarFunc::Upper
+                | ScalarFunc::Length
+                | ScalarFunc::OctetLength
+                | ScalarFunc::Subtype
+                | ScalarFunc::Typeof
+                | ScalarFunc::Unicode
+                | ScalarFunc::Unistr
+                | ScalarFunc::UnistrQuote
+                | ScalarFunc::Quote
+                | ScalarFunc::RandomBlob
+                | ScalarFunc::Sign
+                | ScalarFunc::Soundex
+                | ScalarFunc::ZeroBlob
+                | ScalarFunc::SequenceWatermark => {
+                    expect_arguments_exact!(args, 1, srf);
+                    translate_call(program)
+                }
+                #[cfg(feature = "fs")]
+                #[cfg(not(target_family = "wasm"))]
+                ScalarFunc::LoadExtension => {
+                    expect_arguments_exact!(args, 1, srf);
+                    translate_call(program)
+                }
+                ScalarFunc::Random => {
+                    if !args.is_empty() {
+                        crate::bail_parse_error!("{} function with arguments", srf.to_string());
+                    }
+                    let regs = program.alloc_register();
+                    program.emit_insn(Insn::Function {
+                        constant_mask: 0,
+                        start_reg: crate::vdbe::insn::to_u32(regs),
+                        dest: crate::vdbe::insn::to_u32(target_register),
+                        func: func_ctx,
+                    });
+                    Ok(target_register)
+                }
+                #[cfg(feature = "test_helper")]
+                ScalarFunc::TestNondetCounter => {
+                    if !args.is_empty() {
+                        crate::bail_parse_error!("{} function with arguments", srf.to_string());
+                    }
+                    let regs = program.alloc_register();
+                    program.emit_insn(Insn::Function {
+                        constant_mask: 0,
+                        start_reg: crate::vdbe::insn::to_u32(regs),
+                        dest: crate::vdbe::insn::to_u32(target_register),
+                        func: func_ctx,
+                    });
+                    Ok(target_register)
+                }
+                ScalarFunc::Date
+                | ScalarFunc::DateTime
+                | ScalarFunc::JulianDay
+                | ScalarFunc::UnixEpoch
+                | ScalarFunc::Time
+                | ScalarFunc::StrfTime => {
+                    let start_reg = program.alloc_registers(args.len().max(1));
+                    for (i, arg) in args.iter().enumerate() {
+                        // register containing result of each argument expression
+                        translate_expr(program, referenced_tables, arg, start_reg + i, resolver)?;
+                    }
+                    program.emit_insn(Insn::Function {
+                        constant_mask: 0,
+                        start_reg: crate::vdbe::insn::to_u32(start_reg),
+                        dest: crate::vdbe::insn::to_u32(target_register),
+                        func: func_ctx,
+                    });
+                    Ok(target_register)
+                }
+                ScalarFunc::Substr | ScalarFunc::Substring => {
+                    if !(args.len() == 2 || args.len() == 3) {
+                        crate::bail_parse_error!(
+                            "{} function with wrong number of arguments",
+                            srf.to_string()
+                        )
+                    }
+
+                    let str_reg = program.alloc_register();
+                    let start_reg = program.alloc_register();
+                    let length_reg = program.alloc_register();
+                    let str_reg =
+                        translate_expr(program, referenced_tables, &args[0], str_reg, resolver)?;
+                    let _ =
+                        translate_expr(program, referenced_tables, &args[1], start_reg, resolver)?;
+                    if args.len() == 3 {
+                        translate_expr(program, referenced_tables, &args[2], length_reg, resolver)?;
+                    }
+                    program.emit_insn(Insn::Function {
+                        constant_mask: 0,
+                        start_reg: crate::vdbe::insn::to_u32(str_reg),
+                        dest: crate::vdbe::insn::to_u32(target_register),
+                        func: func_ctx,
+                    });
+                    Ok(target_register)
+                }
+                ScalarFunc::Hex => {
+                    if args.len() != 1 {
+                        crate::bail_parse_error!("hex function must have exactly 1 argument",);
+                    }
+                    translate_call(program)
+                }
+                ScalarFunc::TimeDiff => {
+                    expect_arguments_exact!(args, 2, srf);
+                    translate_call(program)
+                }
+                ScalarFunc::Trim
+                | ScalarFunc::LTrim
+                | ScalarFunc::RTrim
+                | ScalarFunc::Round
+                | ScalarFunc::Unhex => {
+                    expect_arguments_max!(args, 2, srf);
+                    translate_call(program)
+                }
+                ScalarFunc::Min | ScalarFunc::Max => {
+                    if args.is_empty() {
+                        crate::bail_parse_error!("min function with no arguments");
+                    }
+                    let start_reg = program.alloc_registers(args.len());
+                    for (i, arg) in args.iter().enumerate() {
+                        translate_expr(program, referenced_tables, arg, start_reg + i, resolver)?;
+                    }
+
+                    program.emit_insn(Insn::Function {
+                        constant_mask: 0,
+                        start_reg: crate::vdbe::insn::to_u32(start_reg),
+                        dest: crate::vdbe::insn::to_u32(target_register),
+                        func: func_ctx,
+                    });
+                    Ok(target_register)
+                }
+                ScalarFunc::Nullif | ScalarFunc::Instr => {
+                    if args.len() != 2 {
+                        crate::bail_parse_error!(
+                            "{} function must have two argument",
+                            srf.to_string()
+                        );
+                    }
+
+                    // Allocate both registers first to ensure they're consecutive,
+                    // since translate_expr may allocate internal registers.
+                    let first_reg = program.alloc_register();
+                    let second_reg = program.alloc_register();
+                    translate_expr(program, referenced_tables, &args[0], first_reg, resolver)?;
+                    translate_expr(program, referenced_tables, &args[1], second_reg, resolver)?;
+                    program.emit_insn(Insn::Function {
+                        constant_mask: 0,
+                        start_reg: crate::vdbe::insn::to_u32(first_reg),
+                        dest: crate::vdbe::insn::to_u32(target_register),
+                        func: func_ctx,
+                    });
+
+                    Ok(target_register)
+                }
+                ScalarFunc::SqliteVersion
+                | ScalarFunc::TursoVersion
+                | ScalarFunc::SqliteSourceId => {
+                    if !args.is_empty() {
+                        crate::bail_parse_error!("sqlite_version function with arguments");
+                    }
+
+                    let output_register = program.alloc_register();
+                    program.emit_insn(Insn::Function {
+                        constant_mask: 0,
+                        start_reg: crate::vdbe::insn::to_u32(output_register),
+                        dest: crate::vdbe::insn::to_u32(output_register),
+                        func: func_ctx,
+                    });
+
+                    program.emit_insn(Insn::Copy {
+                        src_reg: output_register,
+                        dst_reg: target_register,
+                        extra_amount: 0,
+                    });
+                    Ok(target_register)
+                }
+                ScalarFunc::Replace => {
+                    if args.len() != 3 {
+                        crate::bail_parse_error!(
+                            "wrong number of arguments to function {}()",
+                            srf.to_string()
+                        )
+                    }
+
+                    let str_reg = program.alloc_register();
+                    let pattern_reg = program.alloc_register();
+                    let replacement_reg = program.alloc_register();
+                    let _ =
+                        translate_expr(program, referenced_tables, &args[0], str_reg, resolver)?;
+                    let _ = translate_expr(
+                        program,
+                        referenced_tables,
+                        &args[1],
+                        pattern_reg,
+                        resolver,
+                    )?;
+                    let _ = translate_expr(
+                        program,
+                        referenced_tables,
+                        &args[2],
+                        replacement_reg,
+                        resolver,
+                    )?;
+                    program.emit_insn(Insn::Function {
+                        constant_mask: 0,
+                        start_reg: crate::vdbe::insn::to_u32(str_reg),
+                        dest: crate::vdbe::insn::to_u32(target_register),
+                        func: func_ctx,
+                    });
+                    Ok(target_register)
+                }
+                ScalarFunc::Likely => {
+                    if args.len() != 1 {
+                        crate::bail_parse_error!("likely function must have exactly 1 argument",);
+                    }
+                    translate_expr(
+                        program,
+                        referenced_tables,
+                        &args[0],
+                        target_register,
+                        resolver,
+                    )?;
+                    Ok(target_register)
+                }
+                ScalarFunc::Likelihood => {
+                    if args.len() != 2 {
+                        crate::bail_parse_error!(
+                            "likelihood() function must have exactly 2 arguments",
+                        );
+                    }
+                    translate_expr(
+                        program,
+                        referenced_tables,
+                        &args[0],
+                        target_register,
+                        resolver,
+                    )?;
+                    Ok(target_register)
+                }
+                ScalarFunc::TableColumnsJsonArray => {
+                    if args.len() != 1 {
+                        crate::bail_parse_error!(
+                            "table_columns_json_array() function must have exactly 1 argument",
+                        );
+                    }
+                    translate_call(program)
+                }
+                ScalarFunc::BinRecordJsonObject => {
+                    if args.len() != 2 {
+                        crate::bail_parse_error!(
+                            "bin_record_json_object() function must have exactly 2 arguments",
+                        );
+                    }
+                    translate_call(program)
+                }
+                ScalarFunc::Attach => {
+                    // ATTACH is handled by the attach.rs module, not here
+                    crate::bail_parse_error!(
+                        "ATTACH should be handled at statement level, not as expression"
+                    );
+                }
+                ScalarFunc::Detach => {
+                    // DETACH is handled by the attach.rs module, not here
+                    crate::bail_parse_error!(
+                        "DETACH should be handled at statement level, not as expression"
+                    );
+                }
+                ScalarFunc::Unlikely => {
+                    if args.len() != 1 {
+                        crate::bail_parse_error!("Unlikely function must have exactly 1 argument",);
+                    }
+                    translate_expr(
+                        program,
+                        referenced_tables,
+                        &args[0],
+                        target_register,
+                        resolver,
+                    )?;
+
+                    Ok(target_register)
+                }
+                ScalarFunc::StatInit | ScalarFunc::StatPush | ScalarFunc::StatGet => {
+                    crate::bail_parse_error!("{} is an internal function used by ANALYZE", srf);
+                }
+                ScalarFunc::ConnTxnId | ScalarFunc::IsAutocommit => {
+                    crate::bail_parse_error!("{} is an internal function used by CDC", srf);
+                }
+                ScalarFunc::Char
+                | ScalarFunc::Printf
+                | ScalarFunc::GetByte
+                | ScalarFunc::SetByte
+                | ScalarFunc::BooleanToInt
+                | ScalarFunc::IntToBoolean
+                | ScalarFunc::TestUintEncode
+                | ScalarFunc::StringReverse
+                | ScalarFunc::Gcd
+                | ScalarFunc::Lcm
+                | ScalarFunc::Repeat
+                | ScalarFunc::Lpad
+                | ScalarFunc::Rpad => translate_call(program),
+                ScalarFunc::NextVal | ScalarFunc::SetVal => translate_sequence_function(
+                    program,
+                    args,
+                    referenced_tables,
+                    resolver,
+                    target_register,
+                    func_ctx,
+                ),
+                ScalarFunc::CurrVal | ScalarFunc::CurrValOfComputedName => {
+                    let runtime_args = qualify_sequence_argument(args, resolver);
+                    // The statement computes a name that is not a string
+                    // literal when it runs, and looks it up then.
+                    let func = match args.first().map(AsRef::as_ref) {
+                        Some(ast::Expr::Literal(ast::Literal::String(_))) => ScalarFunc::CurrVal,
+                        _ => ScalarFunc::CurrValOfComputedName,
+                    };
+                    translate_function(
+                        program,
+                        runtime_args.as_deref().unwrap_or(args),
+                        referenced_tables,
+                        resolver,
+                        target_register,
+                        FuncCtx {
+                            func: Func::Scalar(func),
+                            ..func_ctx
+                        },
+                    )
+                }
+            }
+        }
+        Func::Math(math_func) => match math_func.arity() {
+            MathFuncArity::Nullary => {
+                if !args.is_empty() {
+                    crate::bail_parse_error!("{} function with arguments", math_func);
+                }
+
+                program.emit_insn(Insn::Function {
+                    constant_mask: 0,
+                    start_reg: 0,
+                    dest: crate::vdbe::insn::to_u32(target_register),
+                    func: func_ctx,
+                });
+                Ok(target_register)
+            }
+
+            MathFuncArity::Unary => {
+                expect_arguments_exact!(args, 1, math_func);
+                translate_call(program)
+            }
+
+            MathFuncArity::Binary => {
+                expect_arguments_exact!(args, 2, math_func);
+                translate_call(program)
+            }
+
+            MathFuncArity::UnaryOrBinary => {
+                expect_arguments_max!(args, 2, math_func);
+                translate_call(program)
+            }
+        },
+        #[cfg(all(feature = "fts", not(target_family = "wasm")))]
+        Func::Fts(FtsFunc::Highlight) => translate_call(program),
+        #[cfg(all(feature = "fts", not(target_family = "wasm")))]
+        Func::Fts(FtsFunc::Score) => translate_fts_score(
+            program,
+            referenced_tables,
+            args,
+            target_register,
+            name.as_str(),
+        ),
+        #[cfg(all(feature = "fts", not(target_family = "wasm")))]
+        Func::Fts(FtsFunc::Match) => {
+            crate::bail_parse_error!("{} requires an FTS index query", name.as_str())
+        }
+        Func::AlterTable(_) => unreachable!(),
+    }
+}
+
+#[inline(never)]
+fn translate_function_call_star_expr(
+    program: &mut ProgramBuilder,
+    referenced_tables: Option<&TableReferences>,
+    expr: &ast::Expr,
+    target_register: usize,
+    resolver: &Resolver,
+) -> Result<usize> {
+    let ast::Expr::FunctionCallStar {
+        name,
+        filter_over,
+        schema_expr,
+    } = expr
+    else {
+        unreachable!("translate_function_call_star_expr expects Expr::FunctionCallStar");
+    };
+    // Handle func(*) syntax as a function call with 0 arguments
+    // This is equivalent to func() for functions that accept 0 arguments
+    let args_count = 0;
+    let func_type = resolver.resolve_function(name.as_str(), args_count)?;
+
+    if func_type.is_none() {
+        crate::bail_error!(UndefinedFunction, "no such function: {}", name.as_str());
+    }
+
+    let func = func_type.unwrap();
+
+    // Check if this function supports the (*) syntax by verifying it can be called with 0 args
+    let args = match &func {
+        Func::Agg(_) if filter_over.over_clause.is_none() => {
+            crate::bail_error!(MisusedAggregate, "misuse of aggregate: {}()", name.as_str())
+        }
+        Func::Agg(_) => {
+            crate::bail_error!(
+                MisusedWindowFunction,
+                "misuse of window function {}(*)",
+                name.as_str()
+            )
+        }
+        Func::Window(_) => {
+            crate::bail_error!(
+                MisusedWindowFunction,
+                "misuse of window function {}()",
+                name.as_str()
+            )
+        }
+        // For functions that need star expansion (json_object, jsonb_object),
+        // expand the * to all columns from the referenced tables as key-value pairs
+        _ if func.needs_star_expansion() => {
+            let tables = referenced_tables.ok_or_else(|| {
+                LimboError::ParseError(format!("{}(*) requires a FROM clause", name.as_str()))
+            })?;
+
+            // Verify there's at least one table to expand
+            if tables.joined_tables().is_empty() {
+                return Err(LimboError::ParseError(format!(
+                    "{}(*) requires a FROM clause",
+                    name.as_str()
+                )));
+            }
+
+            // Build arguments: alternating column_name (as string literal), column_value (as column reference)
+            let mut args: Vec<Box<ast::Expr>> = Vec::new();
+
+            for table in tables.joined_tables().iter() {
+                for (col_idx, col) in table.columns().iter().enumerate() {
+                    // Skip hidden columns (like rowid in some cases)
+                    if col.hidden() {
+                        continue;
+                    }
+
+                    // Add column name as a string literal
+                    // Note: ast::Literal::String values must be wrapped in single quotes
+                    // because sanitize_string() strips the first and last character
+                    let quoted_col_name = format!("'{}'", col.name);
+                    args.push(Box::new(ast::Expr::Literal(ast::Literal::String(
+                        quoted_col_name,
+                    ))));
+
+                    // Add column reference using Expr::Column
+                    args.push(Box::new(ast::Expr::Column {
+                        database: None,
+                        table: table.internal_id,
+                        column: col_idx,
+                        is_rowid_alias: col.is_rowid_alias(),
+                    }));
+                }
+            }
+            args
+        }
+        // Other functions take func(*) as func() with no arguments.
+        _ => vec![],
+    };
+
+    // Delegate to the FunctionCall logic with a synthetic FunctionCall.
+    let synthetic_call = ast::Expr::FunctionCall {
+        name: name.clone(),
+        distinctness: None,
+        args,
+        filter_over: filter_over.clone(),
+        order_by: vec![],
+        within_group: vec![],
+        schema_expr: *schema_expr,
+        arg_names: vec![],
+    };
+    translate_expr(
+        program,
+        referenced_tables,
+        &synthetic_call,
+        target_register,
+        resolver,
+    )
+}
+
+#[inline(never)]
+fn translate_id_expr(
+    program: &mut ProgramBuilder,
+    expr: &ast::Expr,
+    target_register: usize,
+    resolver: &Resolver,
+) -> Result<usize> {
+    let ast::Expr::Id(id) = expr else {
+        unreachable!("translate_id_expr expects Expr::Id");
+    };
+    // As in SQLite, only a double-quoted name may be read as a string.
+    if !resolver.dqs_dml.is_enabled() || !id.quoted_with('"') {
+        crate::bail_error!(UndefinedColumn, "no such column: {}", id.as_str());
+    }
+    // DQS enabled: treat double-quoted identifiers as string literals (SQLite compatibility)
+    program.emit_insn(Insn::String8 {
+        value: id.as_str().to_string(),
+        dest: target_register,
+    });
+    Ok(target_register)
+}
+
+#[inline(never)]
+fn translate_self_table_column_expr(
+    program: &mut ProgramBuilder,
+    expr: &ast::Expr,
+    target_register: usize,
+    resolver: &Resolver,
+) -> Result<usize> {
+    let ast::Expr::Column {
+        database: _,
+        table: table_ref_id,
+        column,
+        is_rowid_alias,
+    } = expr
+    else {
+        unreachable!("translate_self_table_column_expr expects Expr::Column");
+    };
+    turso_assert!(table_ref_id.is_self_table());
+    // the table is a SELF_TABLE placeholder (used for generated columns), so we now have
+    // to resolve it to the actual reference id using the SelfTableContext.
+    resolver.with_existing_self_table_context(|self_table_context| {
+        match self_table_context {
+            Some(SelfTableContext::ForSelect {
+                table_ref_id: real_id,
+                ref referenced_tables,
+            }) => {
+                let real_col = Expr::Column {
+                    database: None,
+                    table: *real_id,
+                    column: *column,
+                    is_rowid_alias: *is_rowid_alias,
+                };
+                translate_expr(
+                    program,
+                    Some(referenced_tables),
+                    &real_col,
+                    target_register,
+                    resolver,
+                )
+            }
+            Some(SelfTableContext::ForDML { dml_ctx, table, .. }) => {
+                if *column >= table.columns().len() {
+                    crate::bail_parse_error!("column index out of bounds");
+                }
+                let src_reg = dml_ctx.to_column_reg(*column);
+                program.emit_insn(Insn::Copy {
+                    src_reg,
+                    dst_reg: target_register,
+                    extra_amount: 0,
+                });
+                Ok(target_register)
+            }
+            None => {
+                // This error means that a resolver.with_self_table_context() scope was missing
+                // somewhere in the call stack.
+                crate::bail_parse_error!(
+                    "SELF_TABLE column reference outside of generated column context"
+                );
+            }
+        }
+    })
+}
+
+#[inline(never)]
+fn translate_column_expr(
+    program: &mut ProgramBuilder,
+    referenced_tables: Option<&TableReferences>,
+    expr: &ast::Expr,
+    target_register: usize,
+    resolver: &Resolver,
+) -> Result<usize> {
+    let ast::Expr::Column {
+        database: _,
+        table: table_ref_id,
+        column,
+        is_rowid_alias,
+    } = expr
+    else {
+        unreachable!("translate_column_expr expects Expr::Column");
+    };
+    // A table cursor override identifies a row from a separate table read.
+    // The planned index cursors do not identify that row, so use the override directly.
+    let has_table_cursor_override = program.has_table_cursor_override(*table_ref_id);
+
+    let (index, index_method, use_covering_index) = {
+        if has_table_cursor_override {
+            (None, None, false)
+        } else if let Some(table_reference) = referenced_tables
+            .expect("table_references needed translating Expr::Column")
+            .find_joined_table_by_internal_id(*table_ref_id)
+        {
+            (
+                table_reference
+                    .op
+                    .index()
+                    .filter(|_| !table_reference.requires_table_cursor_for_unmatched_rows()),
+                if let Operation::IndexMethodQuery(index_method) = &table_reference.op {
+                    Some(index_method)
+                } else {
+                    None
+                },
+                table_reference.utilizes_covering_index(),
+            )
+        } else {
+            (None, None, false)
+        }
+    };
+    let use_index_method = index_method.and_then(|m| m.covered_columns.get(column));
+
+    let (is_from_outer_query_scope, table) = referenced_tables
+        .unwrap()
+        .find_table_by_internal_id(*table_ref_id)
+        .unwrap_or_else(|| {
+            unreachable!(
+                "table reference should be found: {} (referenced_tables: {:?})",
+                table_ref_id, referenced_tables
+            )
+        });
+
+    // If we are reading a column from a table, we find the cursor that corresponds to
+    // the table and read the column from the cursor.
+    match &table {
+        Table::BTree(_) => {
+            let (table_cursor_id, index_cursor_id) = if is_from_outer_query_scope {
+                // Due to a limitation of our translation system, a subquery that references an outer query table
+                // cannot know whether a table cursor, index cursor, or both were opened for that table reference.
+                // Hence: currently we first try to resolve a table cursor, and if that fails,
+                // we resolve an index cursor.
+                if let Some(table_cursor_id) =
+                    program.resolve_cursor_id_safe(&CursorKey::table(*table_ref_id))
+                {
+                    (Some(table_cursor_id), None)
+                } else {
+                    (
+                        None,
+                        Some(program.resolve_any_index_cursor_id_for_table(*table_ref_id)),
+                    )
+                }
+            } else {
+                let table_cursor_id = if use_index_method.is_some() {
+                    None
+                } else if use_covering_index {
+                    // If we have a covering index, we don't have an open table cursor so we
+                    // read from the index cursor, but the requested column might
+                    // legitimately not be in the index if it's a dependency of a generated
+                    // column.
+                    // Example: CREATE TABLE t(c0, c1 AS (c2 + 1), c2);
+                    // CREATE INDEX i ON t(c1, c0); DELETE FROM t WHERE c0 < 'X';
+                    program.resolve_cursor_id_safe(&CursorKey::table(*table_ref_id))
+                } else {
+                    Some(program.resolve_cursor_id(&CursorKey::table(*table_ref_id)))
+                };
+                let index_cursor_id = index.map(|index| {
+                    program.resolve_cursor_id(&CursorKey::index(*table_ref_id, index.clone()))
+                });
+                (table_cursor_id, index_cursor_id)
+            };
+
+            if let Some(custom_module_column) = use_index_method {
+                program.emit_column_or_rowid(
+                    index_cursor_id.unwrap(),
+                    *custom_module_column,
+                    target_register,
+                );
+            } else if *is_rowid_alias {
+                if let Some(index_cursor_id) = index_cursor_id {
+                    program.emit_insn(Insn::IdxRowId {
+                        cursor_id: index_cursor_id,
+                        dest: target_register,
+                    });
+                } else if let Some(table_cursor_id) = table_cursor_id {
+                    program.emit_insn(Insn::RowId {
+                        cursor_id: table_cursor_id,
+                        dest: target_register,
+                    });
+                } else {
+                    unreachable!("Either index or table cursor must be opened");
+                }
+            } else {
+                let is_btree_index = index_cursor_id.is_some_and(|cid| {
+                    program.get_cursor_type(cid).is_some_and(|ct| ct.is_index())
+                });
+                // For non-outer-scope reads: an index can supply a
+                // column's value only when the index actually
+                // stores it. Presence in the index's column list
+                // (`column_table_pos_to_index_pos`) is necessary
+                // but not sufficient for VIRTUAL generated
+                // columns — the index has a slot but the value
+                // is only materialized when the index is
+                // covering. For stored columns the slot implies
+                // the value, so any in-index hit is fine.
+                let read_from_index = if is_from_outer_query_scope {
+                    is_btree_index
+                } else if is_btree_index {
+                    let column_is_in_index = index
+                        .as_ref()
+                        .is_some_and(|idx| idx.column_table_pos_to_index_pos(*column).is_some());
+                    let column_is_virtual = matches!(
+                        table.get_column_at(*column).map(|c| c.generated_type()),
+                        Some(GeneratedType::Virtual { .. })
+                    );
+                    column_is_in_index && (!column_is_virtual || use_covering_index)
+                } else {
+                    false
+                };
+
+                let Some(table_column) = table.get_column_at(*column) else {
+                    crate::bail_parse_error!("column index out of bounds");
+                };
+                match table_column.generated_type() {
+                    // if we're reading from an index that contains this virtual column,
+                    // the index already has the computed value, so read it from the index
+                    GeneratedType::Virtual { .. } if !read_from_index => {
+                        let row_cursor_id = if is_btree_index {
+                            index_cursor_id.expect("index cursor should be opened")
+                        } else {
+                            table_cursor_id
+                                .or(index_cursor_id)
+                                .expect("cursor should be opened")
+                        };
+                        do_emit_table_column(
+                            program,
+                            row_cursor_id,
+                            &SelfTableContext::ForSelect {
+                                table_ref_id: *table_ref_id,
+                                referenced_tables: referenced_tables.unwrap().clone(),
+                            },
+                            referenced_tables,
+                            table_column,
+                            *column,
+                            target_register,
+                            resolver,
+                        )?;
+                    }
+                    _ => {
+                        let read_cursor = if read_from_index {
+                            index_cursor_id.expect("index cursor should be opened")
+                        } else if is_btree_index {
+                            table_cursor_id.unwrap_or_else(|| {
+                                panic!(
+                                    "column {column} of table {table_ref_id} is not stored in the index and the table cursor is not open"
+                                )
+                            })
+                        } else {
+                            table_cursor_id
+                                .or(index_cursor_id)
+                                .expect("cursor should be opened")
+                        };
+                        let column =
+                            if read_from_index {
+                                let index = program.resolve_index_for_cursor_id(
+                                    index_cursor_id.expect("index cursor should be opened"),
+                                );
+                                index
+                                    .column_table_pos_to_index_pos(*column)
+                                    .unwrap_or_else(|| {
+                                        panic!(
+                                        "index {} does not contain column number {} of table {}",
+                                        index.name.as_str(), column, table_ref_id
+                                    )
+                                    })
+                            } else {
+                                *column
+                            };
+
+                        emit_stored_column(program, read_cursor, column, target_register);
+                    }
+                }
+                let table_col_idx = *column;
+                let Some(column) = table.get_column_at(table_col_idx) else {
+                    crate::bail_parse_error!("column index out of bounds");
+                };
+                // Skip for virtual columns without a stored index value,
+                // we already applied affinity for these.
+                let virtual_already_applied =
+                    table_column.is_virtual_generated() && !read_from_index;
+                if !virtual_already_applied {
+                    maybe_apply_affinity(column, target_register, program);
+                }
+            }
+            Ok(target_register)
+        }
+        Table::FromClauseSubquery(from_clause_subquery) => {
+            // For outer-scope references during table-backed materialized-subquery
+            // seeks, read from the auxiliary index cursor: coroutine result
+            // registers are not refreshed while the seek path is iterating.
+            if is_from_outer_query_scope {
+                if let Some(cursor_id) =
+                    program.resolve_any_index_cursor_id_for_table_safe(*table_ref_id)
+                {
+                    let index = program.resolve_index_for_cursor_id(cursor_id);
+                    let idx_col = index
+                        .columns
+                        .iter()
+                        .position(|c| c.pos_in_table == *column)
+                        .expect("index column not found for subquery column");
+                    program.emit_insn(Insn::Column {
+                        cursor_id,
+                        column: idx_col,
+                        dest: target_register,
+                        default: None,
+                    });
+                    if let Some(col) = from_clause_subquery.columns.get(*column) {
+                        maybe_apply_affinity(col, target_register, program);
+                    }
+                    return Ok(target_register);
+                }
+            }
+
+            // Check if this subquery was materialized with an ephemeral index.
+            // If so, read from the index cursor; otherwise copy from result registers.
+            if let Some(refs) = referenced_tables {
+                if let Some(table_reference) = refs
+                    .joined_tables()
+                    .iter()
+                    .find(|t| t.internal_id == *table_ref_id)
+                {
+                    // Check if the operation is Search::Seek with an ephemeral index
+                    if let Operation::Search(Search::Seek {
+                        index: Some(index), ..
+                    }) = &table_reference.op
+                    {
+                        if index.ephemeral
+                            && !table_reference.requires_table_cursor_for_unmatched_rows()
+                        {
+                            // Read from the index cursor. Index columns may be reordered
+                            // (key columns first), so find the index column position that
+                            // corresponds to the original subquery column position.
+                            let idx_col = index
+                                .columns
+                                .iter()
+                                .position(|c| c.pos_in_table == *column)
+                                .expect("index column not found for subquery column");
+                            let cursor_id = program
+                                .resolve_cursor_id(&CursorKey::index(*table_ref_id, index.clone()));
+                            program.emit_insn(Insn::Column {
+                                cursor_id,
+                                column: idx_col,
+                                dest: target_register,
+                                default: None,
+                            });
+                            if let Some(col) = from_clause_subquery.columns.get(*column) {
+                                maybe_apply_affinity(col, target_register, program);
+                            }
+                            return Ok(target_register);
+                        }
+                    }
+                }
+            }
+
+            // Fallback: copy from result registers (coroutine-based subquery)
+            let result_columns_start = if is_from_outer_query_scope {
+                // For outer query subqueries, look up the register from the program builder
+                // since the cloned subquery doesn't have the register set yet.
+                program
+                    .get_subquery_result_reg(*table_ref_id)
+                    .expect("Outer query subquery result_columns_start_reg must be set in program")
+            } else {
+                from_clause_subquery
+                    .result_columns_start_reg
+                    .expect("Subquery result_columns_start_reg must be set")
+            };
+            program.emit_insn(Insn::Copy {
+                src_reg: result_columns_start + *column,
+                dst_reg: target_register,
+                extra_amount: 0,
+            });
+            Ok(target_register)
+        }
+        Table::RecursiveCteInput(_) => {
+            let cursor_id = program.resolve_cursor_id(&CursorKey::table(*table_ref_id));
+            program.emit_insn(Insn::Column {
+                cursor_id,
+                column: *column,
+                dest: target_register,
+                default: None,
+            });
+            Ok(target_register)
+        }
+        Table::Virtual(_) => {
+            let cursor_id = program.resolve_cursor_id(&CursorKey::table(*table_ref_id));
+            program.emit_insn(Insn::VColumn {
+                cursor_id,
+                column: *column,
+                dest: target_register,
+            });
+            Ok(target_register)
+        }
+    }
+}
+
+/// The rowid of the row that a DML statement writes, named by the WHERE clause
+/// of a partial index. Only that clause names the rowid of SELF_TABLE.
+fn translate_self_table_rowid_expr(
+    program: &mut ProgramBuilder,
+    target_register: usize,
+    resolver: &Resolver,
+) -> Result<usize> {
+    let src_reg = resolver.with_existing_self_table_context(|ctx| match ctx {
+        Some(SelfTableContext::ForDML { dml_ctx, .. }) => Ok(dml_ctx.rowid_reg()),
+        _ => Ok(None),
+    })?;
+    let src_reg = src_reg.expect("a DML statement gives the rowid of SELF_TABLE");
+    program.emit_insn(Insn::Copy {
+        src_reg,
+        dst_reg: target_register,
+        extra_amount: 0,
+    });
+    Ok(target_register)
+}
+
+#[inline(never)]
+fn translate_rowid_expr(
+    program: &mut ProgramBuilder,
+    referenced_tables: Option<&TableReferences>,
+    expr: &ast::Expr,
+    target_register: usize,
+) -> Result<usize> {
+    let ast::Expr::RowId {
+        database: _,
+        table: table_ref_id,
+    } = expr
+    else {
+        unreachable!("translate_rowid_expr expects Expr::RowId");
+    };
+    let referenced_tables =
+        referenced_tables.expect("table_references needed translating Expr::RowId");
+    let (is_from_outer_query_scope, table) = referenced_tables
+        .find_table_by_internal_id(*table_ref_id)
+        .expect("table reference should be found");
+    if let Table::Virtual(_) = table {
+        let cursor_id = program.resolve_cursor_id(&CursorKey::table(*table_ref_id));
+        program.emit_insn(Insn::RowId {
+            cursor_id,
+            dest: target_register,
+        });
+        return Ok(target_register);
+    }
+    if let Table::FromClauseSubquery(_) = table {
+        emit_subquery_row_read(program, *table_ref_id, target_register);
+        return Ok(target_register);
+    }
+    let Table::BTree(btree) = table else {
+        crate::bail_error!(UndefinedColumn, "no such column: rowid");
+    };
+    if !btree.has_rowid {
+        crate::bail_error!(UndefinedColumn, "no such column: rowid");
+    }
+
+    if is_from_outer_query_scope {
+        // A correlated subquery does not know whether the outer scan opened the
+        // table cursor or only a covering-index cursor.
+        if let Some(cursor_id) = program.resolve_cursor_id_safe(&CursorKey::table(*table_ref_id)) {
+            program.emit_insn(Insn::RowId {
+                cursor_id,
+                dest: target_register,
+            });
+        } else {
+            let cursor_id = program.resolve_any_index_cursor_id_for_table(*table_ref_id);
+            program.emit_insn(Insn::IdxRowId {
+                cursor_id,
+                dest: target_register,
+            });
+        }
+        return Ok(target_register);
+    }
+
+    // A table cursor override identifies the current row from a separate read.
+    let has_table_cursor_override = program.has_table_cursor_override(*table_ref_id);
+    let (index, use_covering_index) = if has_table_cursor_override {
+        (None, false)
+    } else if let Some(table_reference) =
+        referenced_tables.find_joined_table_by_internal_id(*table_ref_id)
+    {
+        (
+            table_reference
+                .op
+                .index()
+                .filter(|_| !table_reference.requires_table_cursor_for_unmatched_rows()),
+            table_reference.utilizes_covering_index(),
+        )
+    } else {
+        (None, false)
+    };
+
+    if use_covering_index {
+        let index = index.expect("index cursor should be opened when use_covering_index=true");
+        let cursor_id = program.resolve_cursor_id(&CursorKey::index(*table_ref_id, index.clone()));
+        program.emit_insn(Insn::IdxRowId {
+            cursor_id,
+            dest: target_register,
+        });
+    } else {
+        let cursor_id = program.resolve_cursor_id(&CursorKey::table(*table_ref_id));
+        program.emit_insn(Insn::RowId {
+            cursor_id,
+            dest: target_register,
+        });
+    }
+    Ok(target_register)
+}
+
+/// Writes to `target_register` a value that is NULL exactly when an outer join left out the row
+/// of the FROM subquery `table`, as the rowid of a table is.
+fn emit_subquery_row_read(
+    program: &mut ProgramBuilder,
+    table: ast::TableInternalId,
+    target_register: usize,
+) {
+    if let Some(row_register) = program.subquery_row_register(table) {
+        program.emit_insn(Insn::Copy {
+            src_reg: row_register,
+            dst_reg: target_register,
+            extra_amount: 0,
+        });
+        return;
+    }
+    // The rows of the subquery are in an index only, and expressions read its cursor.
+    let cursor_id = program.resolve_any_index_cursor_id_for_table(table);
+    let done = program.allocate_label();
+    program.emit_insn(Insn::Integer {
+        value: 1,
+        dest: target_register,
+    });
+    program.emit_insn(Insn::IfNullRow {
+        cursor_id,
+        target_pc: done,
+        dest: target_register,
+    });
+    program.preassign_label_to_next_insn(done);
+}
+
+#[inline(never)]
+fn translate_in_list_expr(
+    program: &mut ProgramBuilder,
+    referenced_tables: Option<&TableReferences>,
+    expr: &ast::Expr,
+    target_register: usize,
+    resolver: &Resolver,
+) -> Result<usize> {
+    let ast::Expr::InList { lhs, rhs, not } = expr else {
+        unreachable!("translate_in_list_expr expects Expr::InList");
+    };
+    // Following SQLite's approach: use the same core logic as conditional InList,
+    // but wrap it with appropriate expression context handling
+    let result_reg = target_register;
+
+    let dest_if_false = program.allocate_label();
+    let dest_if_null = program.allocate_label();
+    let dest_if_true = program.allocate_label();
+
+    // Ideally we wouldn't need a tmp register, but currently if an IN expression
+    // is used inside an aggregator the target_register is cleared on every iteration,
+    // losing the state of the aggregator.
+    let tmp = program.alloc_register();
+    program.emit_no_constant_insn(Insn::Null {
+        dest: tmp,
+        dest_end: None,
+    });
+
+    translate_in_list(
+        program,
+        referenced_tables,
+        lhs,
+        rhs,
+        ConditionMetadata {
+            jump_if_condition_is_true: false,
+            jump_target_when_true: dest_if_true,
+            jump_target_when_false: dest_if_false,
+            jump_target_when_null: dest_if_null,
+        },
+        resolver,
+    )?;
+
+    // condition true: set result to 1
+    program.emit_insn(Insn::Integer {
+        value: 1,
+        dest: tmp,
+    });
+
+    // False path: set result to 0
+    program.preassign_label_to_next_insn(dest_if_false);
+
+    // Force integer conversion with AddImm 0
+    program.emit_insn(Insn::AddImm {
+        register: tmp,
+        value: 0,
+    });
+
+    if *not {
+        program.emit_insn(Insn::Not {
+            reg: tmp,
+            dest: tmp,
+        });
+    }
+    program.preassign_label_to_next_insn(dest_if_null);
+    program.emit_insn(Insn::Copy {
+        src_reg: tmp,
+        dst_reg: result_reg,
+        extra_amount: 0,
+    });
+    Ok(result_reg)
+}
+
+#[inline(never)]
+fn translate_is_null_expr(
+    program: &mut ProgramBuilder,
+    referenced_tables: Option<&TableReferences>,
+    expr: &ast::Expr,
+    target_register: usize,
+    resolver: &Resolver,
+) -> Result<usize> {
+    let ast::Expr::IsNull(expr) = expr else {
+        unreachable!("translate_is_null_expr expects Expr::IsNull");
+    };
+    let reg = program.alloc_register();
+    translate_expr(program, referenced_tables, expr, reg, resolver)?;
+    program.emit_insn(Insn::Integer {
+        value: 1,
+        dest: target_register,
+    });
+    let label = program.allocate_label();
+    program.emit_insn(Insn::IsNull {
+        reg,
+        target_pc: label,
+    });
+    program.emit_insn(Insn::Integer {
+        value: 0,
+        dest: target_register,
+    });
+    program.preassign_label_to_next_insn(label);
+    Ok(target_register)
+}
+
+#[inline(never)]
+fn translate_like_expr(
+    program: &mut ProgramBuilder,
+    referenced_tables: Option<&TableReferences>,
+    expr: &ast::Expr,
+    target_register: usize,
+    resolver: &Resolver,
+) -> Result<usize> {
+    let ast::Expr::Like { not, .. } = expr else {
+        unreachable!("translate_like_expr expects Expr::Like");
+    };
+    let like_reg = if *not {
+        program.alloc_register()
+    } else {
+        target_register
+    };
+    translate_like_base(program, referenced_tables, expr, like_reg, resolver)?;
+    if *not {
+        program.emit_insn(Insn::Not {
+            reg: like_reg,
+            dest: target_register,
+        });
+    }
+    Ok(target_register)
+}
+
+#[inline(never)]
+fn translate_not_null_expr(
+    program: &mut ProgramBuilder,
+    referenced_tables: Option<&TableReferences>,
+    expr: &ast::Expr,
+    target_register: usize,
+    resolver: &Resolver,
+) -> Result<usize> {
+    let ast::Expr::NotNull(expr) = expr else {
+        unreachable!("translate_not_null_expr expects Expr::NotNull");
+    };
+    let reg = program.alloc_register();
+    translate_expr(program, referenced_tables, expr, reg, resolver)?;
+    program.emit_insn(Insn::Integer {
+        value: 1,
+        dest: target_register,
+    });
+    let label = program.allocate_label();
+    program.emit_insn(Insn::NotNull {
+        reg,
+        target_pc: label,
+    });
+    program.emit_insn(Insn::Integer {
+        value: 0,
+        dest: target_register,
+    });
+    program.preassign_label_to_next_insn(label);
+    Ok(target_register)
+}
+
+#[inline(never)]
+fn translate_parenthesized_expr(
+    program: &mut ProgramBuilder,
+    referenced_tables: Option<&TableReferences>,
+    expr: &ast::Expr,
+    target_register: usize,
+    resolver: &Resolver,
+) -> Result<usize> {
+    let ast::Expr::Parenthesized(exprs) = expr else {
+        unreachable!("translate_parenthesized_expr expects Expr::Parenthesized");
+    };
+    // Comparisons, IN and BETWEEN read a row value one component at a time
+    // with translate_row_value. Anywhere else a row value would need more
+    // than the one register it is given.
+    let [expr] = exprs.as_slice() else {
+        if exprs.is_empty() {
+            crate::bail_parse_error!("parenthesized expression with no arguments");
+        }
+        crate::bail_parse_error!("row value misused");
+    };
+    translate_expr(program, referenced_tables, expr, target_register, resolver)
+}
+
+#[inline(never)]
+fn translate_raise_expr(
+    program: &mut ProgramBuilder,
+    referenced_tables: Option<&TableReferences>,
+    expr: &ast::Expr,
+    target_register: usize,
+    resolver: &Resolver,
+) -> Result<usize> {
+    let ast::Expr::Raise(resolve_type, msg_expr) = expr else {
+        unreachable!("translate_raise_expr expects Expr::Raise");
+    };
+    let in_trigger = program.trigger.is_some();
+    match resolve_type {
+        ResolveType::Ignore => {
+            if !in_trigger {
+                crate::bail_parse_error!("RAISE() may only be used within a trigger-program");
+            }
+            // RAISE(IGNORE): halt the trigger subprogram and skip the triggering row
+            program.emit_insn(Insn::Halt {
+                constraint_info: None,
+                err_code: 0,
+                description: CompactString::default(),
+                on_error: crate::vdbe::insn::HaltAction::Ignore,
+                description_reg: None,
+            });
+        }
+        ResolveType::Fail | ResolveType::Abort | ResolveType::Rollback => {
+            if !in_trigger && *resolve_type != ResolveType::Abort {
+                crate::bail_parse_error!("RAISE() may only be used within a trigger-program");
+            }
+
+            let action = crate::error::ErrorAction::from_resolve_type(*resolve_type);
+            let err_code = if in_trigger {
+                SQLITE_CONSTRAINT_TRIGGER
+            } else {
+                SQLITE_ERROR
+            };
+            match msg_expr {
+                Some(e) => match e.as_ref() {
+                    ast::Expr::Literal(ast::Literal::String(s)) => {
+                        program.emit_insn(Insn::Halt {
+                            constraint_info: None,
+                            err_code,
+                            description: sanitize_string(s).into(),
+                            on_error: crate::vdbe::insn::HaltAction::Raise(action),
+                            description_reg: None,
+                        });
+                    }
+                    _ => {
+                        // Expression-based error message: evaluate at runtime
+                        let reg = program.alloc_register();
+                        translate_expr(program, referenced_tables, e, reg, resolver)?;
+                        program.emit_insn(Insn::Halt {
+                            constraint_info: None,
+                            err_code,
+                            description: CompactString::default(),
+                            on_error: crate::vdbe::insn::HaltAction::Raise(action),
+                            description_reg: Some(crate::vdbe::insn::to_u32(reg)),
+                        });
+                    }
+                },
+                None => {
+                    crate::bail_parse_error!("RAISE requires an error message");
+                }
+            };
+        }
+        ResolveType::Replace => {
+            crate::bail_parse_error!("REPLACE is not valid for RAISE");
+        }
+    }
+    Ok(target_register)
+}
+
+#[inline(never)]
+fn translate_unary_expr(
+    program: &mut ProgramBuilder,
+    referenced_tables: Option<&TableReferences>,
+    expr: &ast::Expr,
+    target_register: usize,
+    resolver: &Resolver,
+) -> Result<usize> {
+    let ast::Expr::Unary(op, expr) = expr else {
+        unreachable!("translate_unary_expr expects Expr::Unary");
+    };
+    match (op, expr.as_ref()) {
+        (UnaryOperator::Positive, expr) => {
+            translate_expr(program, referenced_tables, expr, target_register, resolver)
+        }
+        (UnaryOperator::Negative, ast::Expr::Literal(ast::Literal::Numeric(numeric_value))) => {
+            match parse_negated_numeric_literal(numeric_value)? {
+                Value::Numeric(Numeric::Integer(int_value)) => {
+                    program.emit_insn(Insn::Integer {
+                        value: int_value,
+                        dest: target_register,
+                    });
+                }
+                Value::Numeric(Numeric::Float(real_value)) => {
+                    program.emit_insn(Insn::Real {
+                        value: real_value.into(),
+                        dest: target_register,
+                    });
+                }
+                _ => unreachable!(),
+            }
+            Ok(target_register)
+        }
+        (UnaryOperator::Negative, _) => {
+            let value = 0;
+
+            let reg = program.alloc_register();
+            translate_expr(program, referenced_tables, expr, reg, resolver)?;
+            let zero_reg = program.alloc_register();
+            program.emit_insn(Insn::Integer {
+                value,
+                dest: zero_reg,
+            });
+            program.mark_last_insn_constant();
+            program.emit_insn(Insn::Subtract {
+                lhs: zero_reg,
+                rhs: reg,
+                dest: target_register,
+            });
+            Ok(target_register)
+        }
+        (UnaryOperator::BitwiseNot, ast::Expr::Literal(ast::Literal::Numeric(num_val))) => {
+            match parse_numeric_literal(num_val)? {
+                Value::Numeric(Numeric::Integer(int_value)) => {
+                    program.emit_insn(Insn::Integer {
+                        value: !int_value,
+                        dest: target_register,
+                    });
+                }
+                Value::Numeric(Numeric::Float(real_value)) => {
+                    program.emit_insn(Insn::Integer {
+                        value: !(f64::from(real_value) as i64),
+                        dest: target_register,
+                    });
+                }
+                _ => unreachable!(),
+            }
+            Ok(target_register)
+        }
+        (UnaryOperator::BitwiseNot, ast::Expr::Literal(ast::Literal::Null)) => {
+            program.emit_insn(Insn::Null {
+                dest: target_register,
+                dest_end: None,
+            });
+            Ok(target_register)
+        }
+        (UnaryOperator::BitwiseNot, _) => {
+            let reg = program.alloc_register();
+            translate_expr(program, referenced_tables, expr, reg, resolver)?;
+            program.emit_insn(Insn::BitNot {
+                reg,
+                dest: target_register,
+            });
+            Ok(target_register)
+        }
+        (UnaryOperator::Not, _) => {
+            let reg = program.alloc_register();
+            translate_expr(program, referenced_tables, expr, reg, resolver)?;
+            program.emit_insn(Insn::Not {
+                reg,
+                dest: target_register,
+            });
+            Ok(target_register)
+        }
+    }
+}
+
+#[inline(never)]
+fn translate_parameter_expr(
+    program: &mut ProgramBuilder,
+    expr: &ast::Expr,
+    target_register: usize,
+) -> Result<usize> {
+    let ast::Expr::Parameter(parameter) = expr else {
+        unreachable!("translate_parameter_expr expects Expr::Parameter");
+    };
+    emit_parameter(program, parameter, target_register)?;
+    Ok(target_register)
+}
+
+/// Loads the value of `parameter` into `target_register`.
+pub(super) fn emit_parameter(
+    program: &mut ProgramBuilder,
+    parameter: &ast::Parameter,
+    target_register: usize,
+) -> Result<()> {
+    match &parameter.kind {
+        ast::ParameterKind::CallerColumn { .. } => {
+            // The caller gives the value, so the statement does not bind it.
+            let index = usize::try_from(parameter.index.get())
+                .ok()
+                .and_then(std::num::NonZeroUsize::new)
+                .expect("u32 parameter index must fit into usize");
+            program.emit_insn(Insn::Param {
+                index,
+                dest: target_register,
+            });
+        }
+        ast::ParameterKind::Anonymous
+        | ast::ParameterKind::Numbered
+        | ast::ParameterKind::Declared(_)
+        | ast::ParameterKind::Named(_) => {
+            let index = program.parameters.register_parameter(parameter)?;
+            program.emit_insn(Insn::Variable {
+                index,
+                dest: target_register,
+            });
+        }
+    }
+    Ok(())
+}
+
+#[inline(never)]
+fn translate_register_expr(
+    program: &mut ProgramBuilder,
+    expr: &ast::Expr,
+    target_register: usize,
+) -> Result<usize> {
+    let ast::Expr::Register {
+        register: src_reg, ..
+    } = expr
+    else {
+        unreachable!("translate_register_expr expects Expr::Register");
+    };
+    // For DBSP expression compilation: copy from source register to target
+    program.emit_insn(Insn::Copy {
+        src_reg: *src_reg,
+        dst_reg: target_register,
+        extra_amount: 0,
+    });
+    Ok(target_register)
+}
+
+#[cfg(all(feature = "fts", not(target_family = "wasm")))]
+fn translate_fts_score(
+    program: &mut ProgramBuilder,
+    referenced_tables: Option<&TableReferences>,
+    args: &[Box<ast::Expr>],
+    target_register: usize,
+    name: &str,
+) -> Result<usize> {
+    let indexed_columns = args.len().checked_sub(1).filter(|&n| n > 0);
+    let selected_index = indexed_columns.and_then(|n| {
+        let ast::Expr::Column { table, .. } = args[0].as_ref() else {
+            return None;
+        };
+        referenced_tables
+            .and_then(|tables| tables.find_joined_table_by_internal_id(*table))
+            .and_then(|table_ref| match &table_ref.op {
+                Operation::IndexMethodQuery(query)
+                    if query.index.index_method.as_ref().is_some_and(|method| {
+                        method.definition().method_name
+                            == crate::index_method::fts::FTS_INDEX_METHOD_NAME
+                    }) && query.arguments.first().is_some_and(|indexed_query| {
+                        exprs_are_equivalent(indexed_query, args.last().unwrap())
+                    }) && {
+                        let fields = query.index.columns.iter().enumerate()
+                            .filter(|(_, indexed)| args[..n].iter().any(|arg| {
+                                matches!(arg.as_ref(), ast::Expr::Column { column, .. }
+                                    if *column == indexed.pos_in_table)
+                            }))
+                            .map(|(i, _)| i.to_string())
+                            .collect::<Vec<_>>()
+                            .join(",");
+                        n == fields.split(',').count()
+                            && query.arguments.last() == Some(&ast::Expr::Literal(
+                                ast::Literal::String(format!("'{fields}'"))
+                            ))
+                    }
+                        && args[..n].iter().all(|arg| {
+                            matches!(arg.as_ref(), ast::Expr::Column { table, column, .. }
+                                if *table == table_ref.internal_id && query.index.columns.iter().any(|indexed| indexed.pos_in_table == *column))
+                    }) =>
+                {
+                    Some((*table, query))
+                }
+                _ => None,
+            })
+    });
+    let Some((table, query)) = selected_index else {
+        crate::bail_parse_error!(
+            "{} requires columns and query from the selected FTS index",
+            name
+        );
+    };
+    let cursor_id = program.resolve_cursor_id(&CursorKey::index(table, query.index.clone()));
+    let score_column = if matches!(
+        query.pattern_idx as i64,
+        crate::index_method::fts::FTS_PATTERN_MATCH_LIMIT
+            | crate::index_method::fts::FTS_PATTERN_MATCH
+    ) {
+        1
+    } else {
+        0
+    };
+    program.emit_column_or_rowid(cursor_id, score_column, target_register);
+    Ok(target_register)
+}
+
+/// Emit the value of a merged USING column (see [ast::Expr::MergedColumn]).
+///
+/// For `[t1.a, t2.a]` this emits:
+///
+/// ```text
+///   Column t1.a -> r
+///   NotNull r -> end
+///   Column t2.a -> r
+/// end:
+/// ```
+///
+/// so `r` holds the first non-NULL source value. The collation comes from
+/// `t1.a` alone.
+#[inline(never)]
+fn translate_merged_column(
+    program: &mut ProgramBuilder,
+    referenced_tables: Option<&TableReferences>,
+    expr: &ast::Expr,
+    target_register: usize,
+    resolver: &Resolver,
+) -> Result<usize> {
+    let ast::Expr::MergedColumn(columns) = expr else {
+        unreachable!("translate_merged_column expects Expr::MergedColumn");
+    };
+    assert!(columns.len() >= 2);
+    let end_label = program.allocate_label();
+    for (index, column) in columns.iter().enumerate() {
+        let register = translate_expr_no_constant_opt(
+            program,
+            referenced_tables,
+            column,
+            target_register,
+            resolver,
+            NoConstantOptReason::RegisterReuse,
+        )?;
+        if index + 1 < columns.len() {
+            program.emit_insn(Insn::NotNull {
+                reg: register,
+                target_pc: end_label,
+            });
+        }
+    }
+    program.preassign_label_to_next_insn(end_label);
+    Ok(target_register)
+}

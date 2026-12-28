@@ -1,0 +1,29 @@
+* text=auto eol=lf
+
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+*.db binary
+*.sqlite binary
+*.sqlite3 binary
+*.db-wal binary
+*.db-shm binary
+*.dll binary
+*.dylib binary
+*.so binary
+*.a binary
+*.lib binary
+*.pdb binary
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.pdf binary
+*.zip binary
+*.gz binary
+*.wasm binary
+
+# A copy of pg_query and libpg_query: see postgres/parser/pg_query/VENDORED.md.
+# GitHub hides the diff of these files, but not of VENDORED.md.
+postgres/parser/pg_query/** linguist-vendored linguist-generated
+postgres/parser/pg_query/VENDORED.md -linguist-vendored -linguist-generated

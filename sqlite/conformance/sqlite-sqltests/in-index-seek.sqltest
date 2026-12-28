@@ -1,0 +1,1725 @@
+@database :temp:
+
+# Tests for IN-list index seek optimization.
+# When a column has an index, WHERE col IN (v1,v2,...) should use the index
+# via an ephemeral B-tree rather than a full table scan.
+
+setup schema {
+    CREATE TABLE t (
+        a INTEGER PRIMARY KEY,
+        b TEXT,
+        c INTEGER
+    );
+    CREATE INDEX idx_c ON t(c);
+    INSERT INTO t VALUES(1, 'one', 10);
+    INSERT INTO t VALUES(2, 'two', 20);
+    INSERT INTO t VALUES(3, 'three', 10);
+    INSERT INTO t VALUES(4, 'four', 30);
+    INSERT INTO t VALUES(5, 'five', 20);
+}
+
+# Basic rowid IN seek
+@setup schema
+test rowid-in-basic {
+    SELECT a, b FROM t WHERE a IN (1, 3, 5) ORDER BY a;
+}
+expect {
+    1|one
+    3|three
+    5|five
+}
+
+# Index IN seek on secondary index
+@setup schema
+test index-in-basic {
+    SELECT a, b, c FROM t WHERE c IN (10, 20) ORDER BY a;
+}
+expect {
+    1|one|10
+    2|two|20
+    3|three|10
+    5|five|20
+}
+
+# IN with no matching values
+@setup schema
+test in-no-match {
+    SELECT a FROM t WHERE a IN (99, 100, 101);
+}
+expect {
+}
+
+# IN with single value
+@setup schema
+test in-single-value {
+    SELECT a, b FROM t WHERE a IN (3);
+}
+expect {
+    3|three
+}
+
+# IN with single value on index
+@setup schema
+test in-single-value-index {
+    SELECT a, c FROM t WHERE c IN (30);
+}
+expect {
+    4|30
+}
+
+# IN with NULLs in list - NULLs should be skipped
+@setup schema
+test in-with-nulls {
+    SELECT a, b FROM t WHERE a IN (1, NULL, 3) ORDER BY a;
+}
+expect {
+    1|one
+    3|three
+}
+
+# IN with NULL on index
+@setup schema
+test in-with-nulls-index {
+    SELECT a, c FROM t WHERE c IN (NULL, 10) ORDER BY a;
+}
+expect {
+    1|10
+    3|10
+}
+
+# IN with duplicate values should not produce duplicate rows
+@setup schema
+test in-duplicates {
+    SELECT a, b FROM t WHERE a IN (1, 1, 3, 3, 5) ORDER BY a;
+}
+expect {
+    1|one
+    3|three
+    5|five
+}
+
+# IN with duplicate values on secondary index
+@setup schema
+test in-duplicates-index {
+    SELECT a, c FROM t WHERE c IN (10, 10, 20) ORDER BY a;
+}
+expect {
+    1|10
+    2|20
+    3|10
+    5|20
+}
+
+# NOT IN should still work (no index optimization)
+@setup schema
+test not-in-fallback {
+    SELECT a, b FROM t WHERE a NOT IN (1, 3) ORDER BY a;
+}
+expect {
+    2|two
+    4|four
+    5|five
+}
+
+# IN with ORDER BY on the IN column (secondary index)
+@setup schema
+test in-order-by-indexed-col {
+    SELECT a, c FROM t WHERE c IN (20, 10) ORDER BY c, a;
+}
+expect {
+    1|10
+    3|10
+    2|20
+    5|20
+}
+
+# IN with additional filter
+@setup schema
+test in-with-extra-filter {
+    SELECT a, b, c FROM t WHERE c IN (10, 20) AND b != 'one' ORDER BY a;
+}
+expect {
+    2|two|20
+    3|three|10
+    5|five|20
+}
+
+# IN on rowid combined with another condition
+@setup schema
+test rowid-in-with-filter {
+    SELECT a, b, c FROM t WHERE a IN (1, 2, 3, 4, 5) AND c > 15 ORDER BY a;
+}
+expect {
+    2|two|20
+    4|four|30
+    5|five|20
+}
+
+# IN with expressions (not just literals)
+@setup schema
+test in-with-expressions {
+    SELECT a, b FROM t WHERE a IN (1+0, 2+1, 4+1) ORDER BY a;
+}
+expect {
+    1|one
+    3|three
+    5|five
+}
+
+# Composite index - IN on first column
+setup composite {
+    CREATE TABLE t2 (
+        id INTEGER PRIMARY KEY,
+        x INTEGER,
+        y INTEGER,
+        z TEXT
+    );
+    CREATE INDEX idx_xy ON t2(x, y);
+    INSERT INTO t2 VALUES(1, 10, 100, 'a');
+    INSERT INTO t2 VALUES(2, 10, 200, 'b');
+    INSERT INTO t2 VALUES(3, 20, 100, 'c');
+    INSERT INTO t2 VALUES(4, 20, 200, 'd');
+    INSERT INTO t2 VALUES(5, 30, 300, 'e');
+}
+
+@setup composite
+test in-composite-index-prefix {
+    SELECT id, x, y FROM t2 WHERE x IN (10, 30) ORDER BY id;
+}
+expect {
+    1|10|100
+    2|10|200
+    5|30|300
+}
+
+# Text values in IN list with text index
+setup text_idx {
+    CREATE TABLE t3 (
+        id INTEGER PRIMARY KEY,
+        name TEXT,
+        val INTEGER
+    );
+    CREATE INDEX idx_name ON t3(name);
+    INSERT INTO t3 VALUES(1, 'alice', 10);
+    INSERT INTO t3 VALUES(2, 'bob', 20);
+    INSERT INTO t3 VALUES(3, 'carol', 30);
+    INSERT INTO t3 VALUES(4, 'alice', 40);
+}
+
+@setup text_idx
+test in-text-index {
+    SELECT id, name, val FROM t3 WHERE name IN ('alice', 'carol') ORDER BY id;
+}
+expect {
+    1|alice|10
+    3|carol|30
+    4|alice|40
+}
+
+# Empty table
+setup empty {
+    CREATE TABLE t4 (
+        a INTEGER PRIMARY KEY,
+        b INTEGER
+    );
+    CREATE INDEX idx_b ON t4(b);
+}
+
+@setup empty
+test in-empty-table-rowid {
+    SELECT a FROM t4 WHERE a IN (1, 2, 3);
+}
+expect {
+}
+
+@setup empty
+test in-empty-table-index {
+    SELECT a FROM t4 WHERE b IN (1, 2, 3);
+}
+expect {
+}
+
+# Large IN list
+setup large {
+    CREATE TABLE t5 (
+        id INTEGER PRIMARY KEY,
+        val INTEGER
+    );
+    CREATE INDEX idx_val ON t5(val);
+    INSERT INTO t5 VALUES(1, 1);
+    INSERT INTO t5 VALUES(2, 2);
+    INSERT INTO t5 VALUES(3, 3);
+    INSERT INTO t5 VALUES(4, 4);
+    INSERT INTO t5 VALUES(5, 5);
+    INSERT INTO t5 VALUES(6, 6);
+    INSERT INTO t5 VALUES(7, 7);
+    INSERT INTO t5 VALUES(8, 8);
+    INSERT INTO t5 VALUES(9, 9);
+    INSERT INTO t5 VALUES(10, 10);
+}
+
+@setup large
+test in-many-values {
+    SELECT id FROM t5 WHERE val IN (2, 4, 6, 8, 10) ORDER BY id;
+}
+expect {
+    2
+    4
+    6
+    8
+    10
+}
+
+@setup large
+test rowid-in-many-values {
+    SELECT id FROM t5 WHERE id IN (1, 3, 5, 7, 9) ORDER BY id;
+}
+expect {
+    1
+    3
+    5
+    7
+    9
+}
+
+# NOCASE collation - IN list should respect index collation
+setup nocase {
+    CREATE TABLE t6 (
+        id INTEGER PRIMARY KEY,
+        val TEXT COLLATE NOCASE
+    );
+    CREATE INDEX idx_val_nocase ON t6(val);
+    INSERT INTO t6 VALUES(1, 'hello');
+    INSERT INTO t6 VALUES(2, 'HELLO');
+    INSERT INTO t6 VALUES(3, 'world');
+    INSERT INTO t6 VALUES(4, 'WORLD');
+}
+
+@setup nocase
+test in-nocase-index {
+    SELECT id, val FROM t6 WHERE val IN ('hello', 'world') ORDER BY id;
+}
+expect {
+    1|hello
+    2|HELLO
+    3|world
+    4|WORLD
+}
+
+@setup nocase
+test in-nocase-index-mixed-case-list {
+    SELECT id, val FROM t6 WHERE val IN ('HELLO', 'World') ORDER BY id;
+}
+expect {
+    1|hello
+    2|HELLO
+    3|world
+    4|WORLD
+}
+
+# NOCASE IN subquery - ephemeral must inherit LHS collation
+@setup nocase
+test in-nocase-subquery {
+    CREATE TABLE search_vals(v TEXT);
+    INSERT INTO search_vals VALUES('hello');
+    INSERT INTO search_vals VALUES('world');
+    SELECT id, val FROM t6 WHERE val IN (SELECT v FROM search_vals) ORDER BY id;
+}
+expect {
+    1|hello
+    2|HELLO
+    3|world
+    4|WORLD
+}
+
+# COLLATE BINARY explicit override on NOCASE column
+@setup nocase
+test in-collate-binary-override {
+    SELECT id FROM t6 WHERE val COLLATE BINARY IN ('hello') ORDER BY id;
+}
+expect {
+    1
+}
+
+# BINARY IN must not use a NOCASE index, or it will match extra rows
+setup nocase_mismatch {
+    CREATE TABLE t7 (
+        id INTEGER PRIMARY KEY,
+        val TEXT
+    );
+    CREATE INDEX idx_val_nocase_only ON t7(val COLLATE NOCASE);
+    INSERT INTO t7 VALUES(1, 'hello');
+    INSERT INTO t7 VALUES(2, 'HELLO');
+}
+
+@setup nocase_mismatch
+test in-index-collation-mismatch-falls-back {
+    SELECT id FROM t7 WHERE val IN ('hello') ORDER BY id;
+}
+expect {
+    1
+}
+
+@setup nocase_mismatch
+test in-index-collation-match-explicit-nocase {
+    SELECT id FROM t7 WHERE val COLLATE NOCASE IN ('hello') ORDER BY id;
+}
+expect {
+    1
+    2
+}
+
+@setup nocase_mismatch
+test in-subquery-collation-mismatch-falls-back {
+    CREATE TABLE search_vals2(v TEXT);
+    INSERT INTO search_vals2 VALUES('hello');
+    SELECT id FROM t7 WHERE val IN (SELECT v FROM search_vals2) ORDER BY id;
+}
+expect {
+    1
+}
+
+setup rtrim_mismatch {
+    CREATE TABLE t8 (
+        id INTEGER PRIMARY KEY,
+        val TEXT
+    );
+    CREATE INDEX idx_val_rtrim_only ON t8(val COLLATE RTRIM);
+    INSERT INTO t8 VALUES(1, 'hello');
+    INSERT INTO t8 VALUES(2, 'hello   ');
+}
+
+@setup rtrim_mismatch
+test in-index-collation-mismatch-rtrim-falls-back {
+    SELECT id FROM t8 WHERE val IN ('hello') ORDER BY id;
+}
+expect {
+    1
+}
+
+@setup rtrim_mismatch
+test in-index-collation-match-explicit-rtrim {
+    SELECT id FROM t8 WHERE val COLLATE RTRIM IN ('hello') ORDER BY id;
+}
+expect {
+    1
+    2
+}
+
+setup composite_nocase_mismatch {
+    CREATE TABLE t9 (
+        id INTEGER PRIMARY KEY,
+        val TEXT,
+        other INTEGER
+    );
+    CREATE INDEX idx_val_other_nocase ON t9(val COLLATE NOCASE, other);
+    INSERT INTO t9 VALUES(1, 'hello', 1);
+    INSERT INTO t9 VALUES(2, 'HELLO', 2);
+}
+
+@setup composite_nocase_mismatch
+test in-composite-index-collation-mismatch-falls-back {
+    SELECT id FROM t9 WHERE val IN ('hello') ORDER BY id;
+}
+expect {
+    1
+}
+
+setup desc_index {
+    CREATE TABLE td (
+        id INTEGER PRIMARY KEY,
+        x INTEGER,
+        y INTEGER
+    );
+    CREATE INDEX idx_td_x_desc ON td(x DESC);
+    INSERT INTO td VALUES(1, 1, 10);
+    INSERT INTO td VALUES(2, 2, 20);
+    INSERT INTO td VALUES(3, 3, 30);
+    INSERT INTO td VALUES(4, 1, 40);
+}
+
+@setup desc_index
+test in-desc-index-select {
+    SELECT id, x FROM td WHERE x IN (1, 3) ORDER BY id;
+}
+expect {
+    1|1
+    3|3
+    4|1
+}
+
+@setup desc_index
+test in-desc-index-update {
+    UPDATE td SET y = y + 100 WHERE x IN (1, 3);
+    SELECT id, y FROM td ORDER BY id;
+}
+expect {
+    1|110
+    2|20
+    3|130
+    4|140
+}
+
+@setup desc_index
+test in-desc-index-delete {
+    DELETE FROM td WHERE x IN (1, 3);
+    SELECT id, x, y FROM td ORDER BY id;
+}
+expect {
+    2|2|20
+}
+
+setup replace_inseek {
+    CREATE TABLE tr (
+        id INTEGER PRIMARY KEY,
+        n INTEGER,
+        u INTEGER UNIQUE
+    );
+    CREATE INDEX idx_tr_n ON tr(n);
+    INSERT INTO tr VALUES(1, 10, 100);
+    INSERT INTO tr VALUES(2, 20, 200);
+    INSERT INTO tr VALUES(3, 30, 300);
+}
+
+@setup replace_inseek
+test in-index-update-or-replace {
+    UPDATE OR REPLACE tr SET u = 200 WHERE n IN (10);
+    SELECT id, n, u FROM tr ORDER BY id;
+}
+expect {
+    1|10|200
+    3|30|300
+}
+
+@setup replace_inseek
+test in-index-update-or-replace-multirow {
+    UPDATE OR REPLACE tr SET u = 999 WHERE n IN (10, 30);
+    SELECT id, n, u FROM tr ORDER BY id;
+}
+expect {
+    2|20|200
+    3|30|999
+}
+
+setup partial_inseek {
+    CREATE TABLE tp (
+        id INTEGER PRIMARY KEY,
+        n INTEGER,
+        keep INTEGER
+    );
+    CREATE INDEX idx_tp_n_keep1 ON tp(n) WHERE keep = 1;
+    INSERT INTO tp VALUES(1, 10, 1);
+    INSERT INTO tp VALUES(2, 10, 0);
+    INSERT INTO tp VALUES(3, 20, 1);
+    INSERT INTO tp VALUES(4, 20, 0);
+}
+
+@setup partial_inseek
+test in-partial-index-predicate-implied {
+    SELECT id FROM tp WHERE n IN (10, 20) AND keep = 1 ORDER BY id;
+}
+expect {
+    1
+    3
+}
+
+@setup partial_inseek
+test in-partial-index-predicate-not-implied {
+    SELECT id FROM tp WHERE n IN (10, 20) ORDER BY id;
+}
+expect {
+    1
+    2
+    3
+    4
+}
+
+setup returning_inseek {
+    CREATE TABLE tret (
+        id INTEGER PRIMARY KEY,
+        n INTEGER,
+        v TEXT
+    );
+    CREATE INDEX idx_tret_n ON tret(n);
+    INSERT INTO tret VALUES(1, 10, 'a');
+    INSERT INTO tret VALUES(2, 20, 'b');
+    INSERT INTO tret VALUES(3, 10, 'c');
+}
+
+@setup returning_inseek
+test in-index-update-returning {
+    UPDATE tret SET v = v || '!' WHERE n IN (10) RETURNING id, v;
+    SELECT id, n, v FROM tret ORDER BY id;
+}
+expect {
+    1|a!
+    3|c!
+    1|10|a!
+    2|20|b
+    3|10|c!
+}
+
+@setup returning_inseek
+test in-index-delete-returning {
+    DELETE FROM tret WHERE n IN (20) RETURNING id, v;
+    SELECT id, n, v FROM tret ORDER BY id;
+}
+expect {
+    2|b
+    1|10|a
+    3|10|c
+}
+
+# NOT IN with NULL - three-valued logic: NOT IN returns empty when NULL is in the list
+setup nulls {
+    CREATE TABLE tn (
+        id INTEGER PRIMARY KEY,
+        val TEXT
+    );
+    INSERT INTO tn VALUES(1, 'a');
+    INSERT INTO tn VALUES(2, NULL);
+    INSERT INTO tn VALUES(3, 'b');
+}
+
+@setup nulls
+test not-in-with-null-in-list {
+    SELECT id FROM tn WHERE val NOT IN ('a', NULL) ORDER BY id;
+}
+expect {
+}
+
+@setup nulls
+test in-with-null-in-list {
+    SELECT id FROM tn WHERE val IN ('a', 'b', NULL) ORDER BY id;
+}
+expect {
+    1
+    3
+}
+
+# NOT IN with NULL in subquery result
+@setup nulls
+test not-in-subquery-with-null {
+    CREATE TABLE sn(v TEXT);
+    INSERT INTO sn VALUES('a');
+    INSERT INTO sn VALUES(NULL);
+    INSERT INTO sn VALUES('b');
+    SELECT id FROM tn WHERE val IN (SELECT v FROM sn) ORDER BY id;
+}
+expect {
+    1
+    3
+}
+
+@setup nulls
+test not-in-subquery-with-null-notin {
+    CREATE TABLE sn2(v TEXT);
+    INSERT INTO sn2 VALUES('a');
+    INSERT INTO sn2 VALUES(NULL);
+    INSERT INTO sn2 VALUES('b');
+    SELECT id FROM tn WHERE val NOT IN (SELECT v FROM sn2) ORDER BY id;
+}
+expect {
+}
+
+# Type coercion: integer column with string/float IN values
+setup types {
+    CREATE TABLE tt (
+        id INTEGER PRIMARY KEY,
+        val INTEGER
+    );
+    CREATE INDEX idx_tt_val ON tt(val);
+    INSERT INTO tt VALUES(1, 1);
+    INSERT INTO tt VALUES(2, 2);
+    INSERT INTO tt VALUES(3, 3);
+}
+
+@setup types
+test in-integer-col-string-values {
+    SELECT id FROM tt WHERE val IN ('1', '2') ORDER BY id;
+}
+expect {
+    1
+    2
+}
+
+@setup types
+test in-integer-col-float-values {
+    SELECT id FROM tt WHERE val IN (1.0, 2.0) ORDER BY id;
+}
+expect {
+    1
+    2
+}
+
+# Type coercion in IN subquery
+@setup types
+test in-subquery-type-coercion {
+    CREATE TABLE ts(v TEXT);
+    INSERT INTO ts VALUES('1');
+    INSERT INTO ts VALUES('2');
+    SELECT id FROM tt WHERE val IN (SELECT v FROM ts) ORDER BY id;
+}
+expect {
+    1
+    2
+}
+
+# Rowid IN with float/string types
+@setup schema
+test rowid-in-float-values {
+    SELECT b FROM t WHERE a IN (1.0, 2.0) ORDER BY a;
+}
+expect {
+    one
+    two
+}
+
+@setup schema
+test rowid-in-string-values {
+    SELECT b FROM t WHERE a IN ('1', '2') ORDER BY a;
+}
+expect {
+    one
+    two
+}
+
+# Mixed types in typeless column
+setup mixed {
+    CREATE TABLE tm (
+        id INTEGER PRIMARY KEY,
+        val
+    );
+    INSERT INTO tm VALUES(1, 1);
+    INSERT INTO tm VALUES(2, 'hello');
+    INSERT INTO tm VALUES(3, 3.14);
+    INSERT INTO tm VALUES(4, NULL);
+    INSERT INTO tm VALUES(5, X'CAFE');
+}
+
+@setup mixed
+test in-mixed-types {
+    SELECT id FROM tm WHERE val IN (1, 'hello', 3.14) ORDER BY id;
+}
+expect {
+    1
+    2
+    3
+}
+
+@setup mixed
+test in-mixed-types-with-null {
+    SELECT id FROM tm WHERE val IN (1, 'hello', NULL) ORDER BY id;
+}
+expect {
+    1
+    2
+}
+
+# IN on non-indexed column
+@setup schema
+test in-non-indexed-column {
+    SELECT a FROM t WHERE b IN ('one', 'three') ORDER BY a;
+}
+expect {
+    1
+    3
+}
+
+# IN subquery with duplicate values in subquery
+@setup text_idx
+test in-subquery-with-duplicates {
+    CREATE TABLE sd(v TEXT);
+    INSERT INTO sd VALUES('alice');
+    INSERT INTO sd VALUES('alice');
+    INSERT INTO sd VALUES('bob');
+    INSERT INTO sd VALUES('bob');
+    SELECT id FROM t3 WHERE name IN (SELECT v FROM sd) ORDER BY id;
+}
+expect {
+    1
+    2
+    4
+}
+
+# IN subquery returning no rows
+@setup text_idx
+test in-subquery-empty {
+    CREATE TABLE se(v TEXT);
+    SELECT id FROM t3 WHERE name IN (SELECT v FROM se) ORDER BY id;
+}
+expect {
+}
+
+# Correlated IN subquery
+setup correlated {
+    CREATE TABLE tc (
+        id INTEGER PRIMARY KEY,
+        val INTEGER
+    );
+    CREATE TABLE sc (
+        id INTEGER,
+        parent_id INTEGER,
+        val INTEGER
+    );
+    INSERT INTO tc VALUES(1, 10);
+    INSERT INTO tc VALUES(2, 20);
+    INSERT INTO tc VALUES(3, 30);
+    INSERT INTO sc VALUES(1, 1, 10);
+    INSERT INTO sc VALUES(2, 1, 20);
+    INSERT INTO sc VALUES(3, 2, 30);
+}
+
+@setup correlated
+test in-correlated-subquery {
+    SELECT tc.id FROM tc WHERE tc.val IN (SELECT sc.val FROM sc WHERE sc.parent_id = tc.id) ORDER BY tc.id;
+}
+expect {
+    1
+}
+
+# IN list in JOIN context
+setup join_ctx {
+    CREATE TABLE tj1 (
+        id INTEGER PRIMARY KEY,
+        val INTEGER
+    );
+    CREATE TABLE tj2 (
+        id INTEGER PRIMARY KEY,
+        val INTEGER
+    );
+    INSERT INTO tj1 VALUES(1, 10);
+    INSERT INTO tj1 VALUES(2, 20);
+    INSERT INTO tj1 VALUES(3, 30);
+    INSERT INTO tj2 VALUES(1, 10);
+    INSERT INTO tj2 VALUES(2, 40);
+}
+
+@setup join_ctx
+test in-list-with-join {
+    SELECT tj1.id FROM tj1 JOIN tj2 ON tj1.id = tj2.id WHERE tj1.val IN (10, 30) ORDER BY tj1.id;
+}
+expect {
+    1
+}
+
+@setup join_ctx
+test in-subquery-with-join {
+    SELECT tj1.id FROM tj1 JOIN tj2 ON tj1.id = tj2.id WHERE tj1.val IN (SELECT val FROM tj2) ORDER BY tj1.id;
+}
+expect {
+    1
+}
+
+setup multi_join_in_ctx {
+    CREATE TABLE mj1 (
+        id INTEGER PRIMARY KEY,
+        a INTEGER,
+        b INTEGER
+    );
+    CREATE TABLE mj2 (
+        id INTEGER PRIMARY KEY,
+        a INTEGER,
+        c INTEGER
+    );
+    CREATE TABLE mj3 (
+        id INTEGER PRIMARY KEY,
+        b INTEGER,
+        c INTEGER
+    );
+    CREATE TABLE ms1(v INTEGER);
+    CREATE TABLE ms2(v INTEGER);
+    CREATE INDEX idx_mj1_a ON mj1(a);
+    CREATE INDEX idx_mj2_a ON mj2(a);
+    CREATE INDEX idx_mj2_c ON mj2(c);
+    INSERT INTO mj1 VALUES (1, 10, 100);
+    INSERT INTO mj1 VALUES (2, 20, 200);
+    INSERT INTO mj1 VALUES (3, 30, 300);
+    INSERT INTO mj1 VALUES (4, NULL, 400);
+    INSERT INTO mj2 VALUES (1, 10, 1);
+    INSERT INTO mj2 VALUES (2, 20, 2);
+    INSERT INTO mj2 VALUES (3, 40, 3);
+    INSERT INTO mj3 VALUES (1, 100, 1);
+    INSERT INTO mj3 VALUES (2, 200, 9);
+    INSERT INTO mj3 VALUES (3, 300, 3);
+    INSERT INTO mj3 VALUES (4, 400, 4);
+    INSERT INTO ms1 VALUES (10);
+    INSERT INTO ms1 VALUES (30);
+    INSERT INTO ms1 VALUES (NULL);
+    INSERT INTO ms2 VALUES (1);
+    INSERT INTO ms2 VALUES (3);
+    INSERT INTO ms2 VALUES (NULL);
+}
+
+@setup multi_join_in_ctx
+test multi-join-two-independent-in-subqueries {
+    SELECT mj1.id, mj2.id, mj3.id
+    FROM mj1
+    JOIN mj2 ON mj1.a = mj2.a
+    JOIN mj3 ON mj1.b = mj3.b AND mj2.c = mj3.c
+    WHERE mj1.a IN (SELECT v FROM ms1)
+      AND mj2.c IN (SELECT v FROM ms2)
+    ORDER BY 1, 2, 3;
+}
+expect {
+    1|1|1
+}
+
+@setup multi_join_in_ctx
+test multi-left-join-two-independent-in-subqueries {
+    SELECT mj1.id, IFNULL(mj2.id, -1), IFNULL(mj3.id, -1)
+    FROM mj1
+    LEFT JOIN mj2 ON mj1.a = mj2.a AND mj1.a IN (SELECT v FROM ms1)
+    LEFT JOIN mj3 ON mj1.b = mj3.b AND mj2.c IN (SELECT v FROM ms2) AND mj2.c = mj3.c
+    ORDER BY 1, 2, 3;
+}
+expect {
+    1|1|1
+    2|-1|-1
+    3|-1|-1
+    4|-1|-1
+}
+
+setup left_join_in {
+    CREATE TABLE lj1 (
+        id INTEGER PRIMARY KEY
+    );
+    CREATE TABLE lj2 (
+        id INTEGER PRIMARY KEY,
+        val INTEGER
+    );
+    CREATE INDEX idx_lj2_val ON lj2(val);
+    INSERT INTO lj1 VALUES(1);
+    INSERT INTO lj1 VALUES(2);
+}
+
+@setup left_join_in
+test in-list-left-join-on-match {
+    INSERT INTO lj2 VALUES(10, 1);
+    INSERT INTO lj2 VALUES(11, 2);
+    SELECT lj1.id, IFNULL(lj2.id, -1), IFNULL(lj2.val, -1)
+    FROM lj1
+    LEFT JOIN lj2 ON lj2.val IN (1)
+    ORDER BY lj1.id, lj2.id;
+}
+expect {
+    1|10|1
+    2|10|1
+}
+
+@setup left_join_in
+test in-list-left-join-on-no-match {
+    INSERT INTO lj2 VALUES(10, 2);
+    INSERT INTO lj2 VALUES(11, 3);
+    SELECT lj1.id, IFNULL(lj2.id, -1), IFNULL(lj2.val, -1)
+    FROM lj1
+    LEFT JOIN lj2 ON lj2.val IN (1)
+    ORDER BY lj1.id, lj2.id;
+}
+expect {
+    1|-1|-1
+    2|-1|-1
+}
+
+@setup left_join_in
+test in-subquery-left-join-on-match {
+    CREATE TABLE lj_search(v INTEGER);
+    INSERT INTO lj2 VALUES(10, 1);
+    INSERT INTO lj2 VALUES(11, 2);
+    INSERT INTO lj_search VALUES(1);
+    SELECT lj1.id, IFNULL(lj2.id, -1), IFNULL(lj2.val, -1)
+    FROM lj1
+    LEFT JOIN lj2 ON lj2.val IN (SELECT v FROM lj_search)
+    ORDER BY lj1.id, lj2.id;
+}
+expect {
+    1|10|1
+    2|10|1
+}
+
+# Nested IN subqueries
+setup nested {
+    CREATE TABLE tn1(id INTEGER PRIMARY KEY, val INTEGER);
+    CREATE TABLE tn2(id INTEGER PRIMARY KEY, val INTEGER);
+    CREATE TABLE tn3(id INTEGER PRIMARY KEY, val INTEGER);
+    INSERT INTO tn1 VALUES(1,1),(2,2),(3,3);
+    INSERT INTO tn2 VALUES(1,1),(2,2);
+    INSERT INTO tn3 VALUES(1,1);
+}
+
+@setup nested
+test in-nested-subqueries {
+    SELECT id FROM tn1 WHERE val IN (SELECT val FROM tn2 WHERE val IN (SELECT val FROM tn3));
+}
+expect {
+    1
+}
+
+# Self-referencing IN: col IN (col) must not use InSeek (RHS is not constant)
+setup self_ref {
+    CREATE TABLE tsr (
+        x INTEGER PRIMARY KEY
+    );
+    INSERT INTO tsr VALUES(1);
+    INSERT INTO tsr VALUES(2);
+    INSERT INTO tsr VALUES(3);
+}
+
+@setup self_ref
+test in-self-referencing-rowid {
+    SELECT COUNT(*) FROM tsr WHERE tsr.x IN (tsr.x);
+}
+expect {
+    3
+}
+
+@setup self_ref
+test in-self-referencing-indexed {
+    CREATE TABLE tsr2(id INTEGER PRIMARY KEY, val INTEGER);
+    CREATE INDEX idx_tsr2 ON tsr2(val);
+    INSERT INTO tsr2 VALUES(1, 10), (2, 20), (3, 30);
+    SELECT COUNT(*) FROM tsr2 WHERE tsr2.val IN (tsr2.val);
+}
+expect {
+    3
+}
+
+# Cross-table column reference in IN list (join context)
+@setup join_ctx
+test in-cross-table-column-ref {
+    SELECT tj1.id FROM tj1 JOIN tj2 ON tj1.id = tj2.id WHERE tj1.val IN (tj2.val) ORDER BY tj1.id;
+}
+expect {
+    1
+}
+
+test in-list-of-an-earlier-table-column-is-rebuilt-for-each-row {
+    CREATE TABLE tr(id INTEGER PRIMARY KEY, v INT);
+    CREATE INDEX tr_v ON tr(v);
+    INSERT INTO tr VALUES (5, 50), (6, 60), (7, 70);
+
+    SELECT b.id, c.id FROM tr AS b JOIN tr AS c WHERE c.id IN (b.id) ORDER BY 1, 2;
+    SELECT b.id, c.id FROM tr AS b JOIN tr AS c WHERE c.v IN (b.v, 70) ORDER BY 1, 2;
+    SELECT a.id, b.id, c.id
+      FROM tr AS a
+      FULL JOIN tr AS b ON 0
+      JOIN tr AS c
+     WHERE c.id IN (b.id) AND a.id IS NULL
+     ORDER BY 2;
+}
+expect {
+    5|5
+    6|6
+    7|7
+    5|5
+    5|7
+    6|6
+    6|7
+    7|7
+    |5|5
+    |6|6
+    |7|7
+}
+
+# IN on a key column that is not the first column of the index, after
+# equalities or other IN columns. SQLite seeks every one of these key columns.
+
+setup in_key_pk4 {
+    CREATE TABLE pk4(a TEXT NOT NULL, b TEXT NOT NULL, c TEXT NOT NULL, d TEXT NOT NULL, PRIMARY KEY (a, b, c, d));
+    WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM n WHERE i < 23)
+    INSERT INTO pk4 SELECT substr('xy', i / 12 + 1, 1), substr('pqr', i / 4 % 3 + 1, 1), 'c' || (i % 4 + 1), 'd' || i FROM n;
+    CREATE TABLE keys(c TEXT);
+    INSERT INTO keys VALUES ('c2'), ('c4'), ('c2'), (NULL), ('c9');
+}
+
+setup in_key_nulls {
+    CREATE TABLE n3(id INTEGER PRIMARY KEY, a INT, b INT, c INT);
+    CREATE INDEX n3_abc ON n3(a, b, c);
+    INSERT INTO n3 VALUES (1, 1, 1, 1), (2, 1, 2, 2), (3, 1, NULL, 3), (4, NULL, 1, 4), (5, NULL, 2, 5),
+      (6, NULL, NULL, 6), (7, 2, 1, NULL), (8, 2, 2, 8), (9, 1, 3, 9), (10, 1, 1, NULL);
+}
+
+setup in_key_desc {
+    CREATE TABLE ds(id INTEGER PRIMARY KEY, a INT, b INT, c INT);
+    CREATE INDEX ds_abc ON ds(a, b DESC, c);
+    INSERT INTO ds VALUES (1, 1, 1, 10), (2, 1, 2, 20), (3, 1, 3, 30), (4, 1, 2, 21), (5, 2, 2, 40), (6, 1, 4, 50), (7, 1, 1, 11);
+}
+
+setup in_key_unique {
+    CREATE TABLE uq(id INTEGER PRIMARY KEY, a INT, b INT, v TEXT, UNIQUE (a, b));
+    INSERT INTO uq VALUES (1, 1, 1, 'one'), (2, 1, 2, 'two'), (3, 1, 3, 'three'), (4, 2, 1, 'four'), (5, 1, NULL, 'n1'), (6, 1, NULL, 'n2');
+}
+
+setup in_key_collate {
+    CREATE TABLE co(id INTEGER PRIMARY KEY, a INT, b TEXT COLLATE NOCASE);
+    CREATE INDEX co_ab ON co(a, b);
+    CREATE TABLE cb(id INTEGER PRIMARY KEY, a INT, b TEXT);
+    CREATE INDEX cb_ab_nocase ON cb(a, b COLLATE NOCASE);
+    INSERT INTO co VALUES (1, 1, 'abc'), (2, 1, 'ABC'), (3, 1, 'Def'), (4, 2, 'abc'), (5, 1, 'xyz');
+    INSERT INTO cb SELECT * FROM co;
+}
+
+setup in_key_affinity {
+    CREATE TABLE af(id INTEGER PRIMARY KEY, a INT, b INT, t TEXT);
+    CREATE INDEX af_ab ON af(a, b);
+    CREATE INDEX af_at ON af(a, t);
+    INSERT INTO af VALUES (1, 1, 2, '2'), (2, 1, 3, '3'), (3, 1, 4, '02'), (4, 2, 2, '2'), (5, 1, 5, 'x');
+}
+
+setup in_key_join {
+    CREATE TABLE lo(id INTEGER PRIMARY KEY, k INT);
+    CREATE TABLE li(id INTEGER PRIMARY KEY, a INT, b INT);
+    CREATE INDEX li_ab ON li(a, b);
+    INSERT INTO lo VALUES (1, 1), (2, 2), (3, NULL), (4, 9);
+    INSERT INTO li VALUES (10, 1, 1), (11, 1, 2), (12, 1, 3), (13, 2, 3), (14, NULL, 1), (15, NULL, 2), (16, 2, 1);
+    CREATE TABLE lk(v INT);
+    INSERT INTO lk VALUES (1), (3);
+}
+
+setup in_key_stat_analyzed {
+    CREATE TABLE st(id INTEGER PRIMARY KEY, a INT, b INT, c INT);
+    CREATE INDEX st_ab ON st(a, b);
+    WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM n WHERE i < 1999)
+    INSERT INTO st SELECT i, i / 5, i % 7, i FROM n;
+    CREATE TABLE sw(id INTEGER PRIMARY KEY, a INT, b INT, c INT);
+    CREATE INDEX sw_ab ON sw(a, b);
+    WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM n WHERE i < 1999)
+    INSERT INTO sw SELECT i, i / 500, i % 500, i FROM n;
+    CREATE TABLE so(id INTEGER PRIMARY KEY, a INT);
+    WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM n WHERE i < 99)
+    INSERT INTO so SELECT i, i * 37 % 400 FROM n;
+    ANALYZE;
+}
+
+setup in_key_dml {
+    CREATE TABLE m(id INTEGER PRIMARY KEY, a INT, b INT, c INT);
+    CREATE INDEX m_ab ON m(a, b);
+    INSERT INTO m VALUES (1, 1, 1, 0), (2, 1, 2, 0), (3, 1, 3, 0), (4, 2, 1, 0), (5, 1, 11, 0), (6, 1, 2, 0);
+}
+
+# IN on the third key column after two equalities.
+@setup in_key_pk4
+test in-key-after-eq-prefix {
+    SELECT d FROM pk4 WHERE a = 'x' AND b = 'q' AND c IN ('c1', 'c3', 'c9') ORDER BY d;
+}
+expect {
+    d4
+    d6
+}
+
+# NULL and repeated values in the IN list.
+@setup in_key_pk4
+test in-key-after-eq-prefix-null-and-duplicates {
+    SELECT d FROM pk4 WHERE a = 'y' AND b = 'p' AND c IN ('c2', NULL, 'c2', 'c4') ORDER BY d;
+}
+expect {
+    d13
+    d15
+}
+
+# IN on the second key column after one equality.
+@setup in_key_pk4
+test in-key-on-second-column {
+    SELECT b, c, d FROM pk4 WHERE a = 'x' AND b IN ('r', 'p') ORDER BY d;
+}
+expect {
+    p|c1|d0
+    p|c2|d1
+    r|c3|d10
+    r|c4|d11
+    p|c3|d2
+    p|c4|d3
+    r|c1|d8
+    r|c2|d9
+}
+
+# IN on the first and the third key column.
+@setup in_key_pk4
+test in-key-on-two-columns {
+    SELECT d FROM pk4 WHERE a IN ('y', 'x') AND b = 'r' AND c IN ('c4', 'c1') ORDER BY d;
+}
+expect {
+    d11
+    d20
+    d23
+    d8
+}
+
+# IN on every one of the first three key columns.
+@setup in_key_pk4
+test in-key-on-three-columns {
+    SELECT d FROM pk4 WHERE a IN ('x', 'y', 'z') AND b IN ('q', 'r') AND c IN ('c2', 'c3') ORDER BY d;
+}
+expect {
+    d10
+    d17
+    d18
+    d21
+    d22
+    d5
+    d6
+    d9
+}
+
+# IN subquery with NULL, duplicate and unmatched values.
+@setup in_key_pk4
+test in-key-subquery-after-eq-prefix {
+    SELECT d FROM pk4 WHERE a = 'x' AND b = 'p' AND c IN (SELECT c FROM keys) ORDER BY d;
+}
+expect {
+    d1
+    d3
+}
+
+# IN subquery with no rows.
+@setup in_key_pk4
+test in-key-empty-subquery-after-eq-prefix {
+    SELECT d FROM pk4 WHERE a = 'x' AND b = 'p' AND c IN (SELECT c FROM keys WHERE 0) ORDER BY d;
+}
+expect {
+}
+
+# Range on the key column after an IN column.
+@setup in_key_pk4
+test in-key-range-after-in {
+    SELECT d FROM pk4 WHERE a = 'x' AND b IN ('p', 'r') AND c > 'c2' ORDER BY d;
+    SELECT d FROM pk4 WHERE a = 'y' AND b IN ('q', 'r') AND c BETWEEN 'c2' AND 'c3' ORDER BY d;
+}
+expect {
+    d10
+    d11
+    d2
+    d3
+    d17
+    d18
+    d21
+    d22
+}
+
+# An equality and an IN on the same column.
+@setup in_key_pk4
+test in-key-equality-and-in-on-one-column {
+    SELECT d FROM pk4 WHERE a = 'x' AND b = 'p' AND b IN ('p', 'q') AND c IN ('c1', 'c2') ORDER BY d;
+    SELECT d FROM pk4 WHERE a = 'x' AND b = 'p' AND b IN ('q', 'r') ORDER BY d;
+}
+expect {
+    d0
+    d1
+}
+
+# ORDER BY the IN column, in both directions.
+@setup in_key_pk4
+test in-key-order-by-in-column {
+    SELECT b, c FROM pk4 WHERE a = 'x' AND b IN ('r', 'p') AND c = 'c2' ORDER BY b;
+    SELECT b, c FROM pk4 WHERE a = 'x' AND b IN ('r', 'p') AND c = 'c2' ORDER BY b DESC;
+}
+expect {
+    p|c2
+    r|c2
+    r|c2
+    p|c2
+}
+
+# ORDER BY key columns with LIMIT.
+@setup in_key_pk4
+test in-key-order-by-key-columns-with-limit {
+    SELECT a, b, c FROM pk4 WHERE a IN ('x', 'y') AND b IN ('p', 'r') AND c IN ('c1', 'c4') ORDER BY a, b, c LIMIT 5;
+    SELECT a, b, c FROM pk4 WHERE a IN ('x', 'y') AND b IN ('p', 'r') AND c IN ('c1', 'c4') ORDER BY a DESC, b DESC, c DESC LIMIT 5;
+}
+expect {
+    x|p|c1
+    x|p|c4
+    x|r|c1
+    x|r|c4
+    y|p|c1
+    y|r|c4
+    y|r|c1
+    y|p|c4
+    y|p|c1
+    x|r|c4
+}
+
+# ORDER BY a key column that comes after the IN column.
+@setup in_key_pk4
+test in-key-order-by-column-after-in {
+    SELECT b, c FROM pk4 WHERE a = 'y' AND b IN ('p', 'q') ORDER BY c, b;
+}
+expect {
+    p|c1
+    q|c1
+    p|c2
+    q|c2
+    p|c3
+    q|c3
+    p|c4
+    q|c4
+}
+
+# Count and GROUP BY over an IN key.
+@setup in_key_pk4
+test in-key-aggregate {
+    SELECT count(*) FROM pk4 WHERE a = 'x' AND b IN ('p', 'q') AND c IN ('c1', 'c2', 'c3');
+    SELECT b, count(*) FROM pk4 WHERE a = 'y' AND b IN ('r', 'q') GROUP BY b ORDER BY b;
+}
+expect {
+    6
+    q|4
+    r|4
+}
+
+# IN on nullable index columns; NULL never matches IN.
+@setup in_key_nulls
+test in-key-nullable-columns {
+    SELECT id FROM n3 WHERE a = 1 AND b IN (1, 2, NULL) ORDER BY id;
+    SELECT id FROM n3 WHERE a = 1 AND b = 1 AND c IN (1, NULL) ORDER BY id;
+}
+expect {
+    1
+    2
+    10
+    1
+}
+
+# NULL in the equality before the IN column.
+@setup in_key_nulls
+test in-key-null-prefix {
+    SELECT id FROM n3 WHERE a IS NULL AND b IN (1, 2) ORDER BY id;
+    SELECT id FROM n3 WHERE a = NULL AND b IN (1, 2) ORDER BY id;
+}
+expect {
+    4
+    5
+}
+
+# IN on a DESC index column.
+@setup in_key_desc
+test in-key-desc-index-column {
+    SELECT id FROM ds WHERE a = 1 AND b IN (1, 2, 4) ORDER BY id;
+    SELECT b, c FROM ds WHERE a = 1 AND b IN (1, 2, 4) ORDER BY b, c;
+    SELECT b, c FROM ds WHERE a = 1 AND b IN (1, 2, 4) ORDER BY b DESC, c DESC;
+}
+expect {
+    1
+    2
+    4
+    6
+    7
+    1|10
+    1|11
+    2|20
+    2|21
+    4|50
+    4|50
+    2|21
+    2|20
+    1|11
+    1|10
+}
+
+# IN on the last column of a UNIQUE index returns many rows.
+@setup in_key_unique
+test in-key-last-column-of-unique-index {
+    SELECT v FROM uq WHERE a = 1 AND b IN (3, 1, 2, NULL) ORDER BY v;
+    SELECT v FROM uq WHERE a = 1 AND b IN (SELECT b FROM uq WHERE b < 3) ORDER BY v;
+}
+expect {
+    one
+    three
+    two
+    one
+    two
+}
+
+# IN on a NOCASE column and index.
+@setup in_key_collate
+test in-key-nocase-column {
+    SELECT id FROM co WHERE a = 1 AND b IN ('ABC', 'def') ORDER BY id;
+}
+expect {
+    1
+    2
+    3
+}
+
+# The index collation is not the one the IN compares with.
+@setup in_key_collate
+test in-key-index-collation-differs {
+    SELECT id FROM cb WHERE a = 1 AND b IN ('ABC', 'def') ORDER BY id;
+    SELECT id FROM cb WHERE a = 1 AND b COLLATE NOCASE IN ('ABC', 'def') ORDER BY id;
+}
+expect {
+    2
+    1
+    2
+    3
+}
+
+# Values of the IN list get the affinity of the column.
+@setup in_key_affinity
+test in-key-affinity {
+    SELECT id FROM af WHERE a = 1 AND b IN ('2', '3.0', 'x') ORDER BY id;
+    SELECT id FROM af WHERE a = 1 AND t IN (2, 3) ORDER BY id;
+}
+expect {
+    1
+    2
+    1
+    2
+}
+
+# The equality before the IN column reads the outer table.
+@setup in_key_join
+test in-key-prefix-from-outer-table {
+    SELECT lo.id, li.id FROM lo JOIN li ON li.a = lo.k WHERE li.b IN (1, 3) ORDER BY lo.id, li.id;
+}
+expect {
+    1|10
+    1|12
+    2|13
+    2|16
+}
+
+# LEFT JOIN with the IN in the ON clause; the outer row with k NULL must not match inner rows with a NULL.
+@setup in_key_join
+test in-key-left-join-on-clause {
+    SELECT lo.id, li.id FROM lo LEFT JOIN li ON li.a = lo.k AND li.b IN (1, 2) ORDER BY lo.id, li.id;
+    SELECT lo.id, li.id FROM lo LEFT JOIN li ON li.a = lo.k AND li.b IN (SELECT v FROM lk) ORDER BY lo.id, li.id;
+}
+expect {
+    1|10
+    1|11
+    2|16
+    3|
+    4|
+    1|10
+    1|12
+    2|13
+    2|16
+    3|
+    4|
+}
+
+# LEFT JOIN with the IN in the WHERE clause filters the NULL rows.
+@setup in_key_join
+test in-key-left-join-where-clause {
+    SELECT lo.id, li.id FROM lo LEFT JOIN li ON li.a = lo.k WHERE li.b IN (1, 2) ORDER BY lo.id, li.id;
+    SELECT lo.id, li.id FROM lo LEFT JOIN li ON li.a = lo.k WHERE li.b IN (1, 2) OR li.b IS NULL ORDER BY lo.id, li.id;
+}
+expect {
+    1|10
+    1|11
+    2|16
+    1|10
+    1|11
+    2|16
+    3|
+    4|
+}
+
+# UPDATE of rows found with an IN key.
+@setup in_key_dml
+test in-key-update {
+    UPDATE m SET c = c + 1 WHERE a = 1 AND b IN (2, 3);
+    SELECT id, a, b, c FROM m ORDER BY id;
+}
+expect {
+    1|1|1|0
+    2|1|2|1
+    3|1|3|1
+    4|2|1|0
+    5|1|11|0
+    6|1|2|1
+}
+
+# UPDATE that moves a row to a later IN value changes it once.
+@setup in_key_dml
+test in-key-update-of-in-column {
+    UPDATE m SET b = b + 10, c = c + 1 WHERE a = 1 AND b IN (1, 11, 12);
+    SELECT id, a, b, c FROM m ORDER BY id;
+}
+expect {
+    1|1|11|1
+    2|1|2|0
+    3|1|3|0
+    4|2|1|0
+    5|1|21|1
+    6|1|2|0
+}
+
+# DELETE of rows found with an IN key.
+@setup in_key_dml
+test in-key-delete {
+    DELETE FROM m WHERE a = 1 AND b IN (2, 11, 99);
+    SELECT id FROM m ORDER BY id;
+}
+expect {
+    1
+    3
+    4
+}
+
+# The seek key holds the IN column after an equality prefix.
+@setup in_key_pk4
+@skip-if sqlite "query plan explanation output is different in sqlite"
+test in-key-plan-after-eq-prefix {
+    EXPLAIN QUERY PLAN SELECT d FROM pk4 WHERE a = 'x' AND b = 'q' AND c IN ('c1', 'c3', 'c9');
+}
+expect {
+    1|0|0|SEARCH pk4 USING COVERING INDEX sqlite_autoindex_pk4_1 (a=? AND b=? AND c=?)
+}
+
+# The IN column is the second key column, and the values are parameters.
+@setup in_key_pk4
+@skip-if sqlite "query plan explanation output is different in sqlite"
+test in-key-plan-on-second-column {
+    EXPLAIN QUERY PLAN SELECT d FROM pk4 WHERE a = ? AND b IN (?, ?);
+}
+expect {
+    1|0|0|SEARCH pk4 USING COVERING INDEX sqlite_autoindex_pk4_1 (a=? AND b=?)
+}
+
+# The IN column is nullable, and the list holds a NULL.
+@setup in_key_nulls
+@skip-if sqlite "query plan explanation output is different in sqlite"
+test in-key-plan-nullable-column {
+    EXPLAIN QUERY PLAN SELECT id FROM n3 WHERE a = 1 AND b IN (1, 2, NULL);
+}
+expect {
+    1|0|0|SEARCH n3 USING COVERING INDEX n3_abc (a=? AND b=?)
+}
+
+# The IN column is a DESC index column.
+@setup in_key_desc
+@skip-if sqlite "query plan explanation output is different in sqlite"
+test in-key-plan-desc-index-column {
+    EXPLAIN QUERY PLAN SELECT id, c FROM ds WHERE a = 1 AND b IN (3, 1);
+}
+expect {
+    1|0|0|SEARCH ds USING COVERING INDEX ds_abc (a=? AND b=?)
+}
+
+# The IN values are read in ascending order, so the IN column gives the order
+# of ORDER BY and no sort is needed.
+@setup in_key_pk4
+@skip-if sqlite "query plan explanation output is different in sqlite"
+test in-key-plan-order-by-in-column-asc {
+    EXPLAIN QUERY PLAN SELECT b, c, d FROM pk4 WHERE a = 'x' AND b IN ('r', 'p', 'z') ORDER BY b, c LIMIT 6;
+}
+expect {
+    1|0|0|SEARCH pk4 USING COVERING INDEX sqlite_autoindex_pk4_1 (a=? AND b=?)
+}
+
+@setup in_key_pk4
+test in-key-order-by-in-column-asc {
+    SELECT b, c, d FROM pk4 WHERE a = 'x' AND b IN ('r', 'p', 'z') ORDER BY b, c LIMIT 6;
+}
+expect {
+    p|c1|d0
+    p|c2|d1
+    p|c3|d2
+    p|c4|d3
+    r|c1|d8
+    r|c2|d9
+}
+
+# The loop of an IN column cannot read its values in descending order yet.
+# Thus the seek stops before the IN column, and a backward scan of the index
+# gives the order without a sort.
+@setup in_key_pk4
+@skip-if sqlite "query plan explanation output is different in sqlite"
+test in-key-plan-order-by-in-column-desc-limit {
+    EXPLAIN QUERY PLAN SELECT b, c, d FROM pk4 WHERE a = 'x' AND b IN ('r', 'p', 'z') ORDER BY b DESC, c DESC LIMIT 6;
+}
+expect {
+    1|0|0|SEARCH pk4 USING COVERING INDEX sqlite_autoindex_pk4_1 (a=?)
+}
+
+@setup in_key_pk4
+test in-key-order-by-in-column-desc-limit {
+    SELECT b, c, d FROM pk4 WHERE a = 'x' AND b IN ('r', 'p', 'z') ORDER BY b DESC, c DESC LIMIT 6;
+}
+expect {
+    r|c4|d11
+    r|c3|d10
+    r|c2|d9
+    r|c1|d8
+    p|c4|d3
+    p|c3|d2
+}
+
+# After ANALYZE, a seek for each of 50 IN values costs more than a table scan
+# when the WHERE terms are not counted. With the work of the IN filter counted,
+# a seek is cheaper. Each value of `a` has 5 rows, so one seek on `a` with the
+# IN as a filter costs less than 50 seeks. SQLite seeks on (a, b) here, but it
+# uses SeekScan, which steps from one IN value to the next without a seek.
+@setup in_key_stat_analyzed
+@skip-if sqlite "query plan explanation output is different in sqlite"
+test in-key-plan-analyze-long-in-list {
+    EXPLAIN QUERY PLAN SELECT c FROM st WHERE a = 7 AND b IN (0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49);
+}
+expect {
+    1|0|0|SEARCH st USING INDEX st_ab (a=?)
+}
+
+# The same in a correlated EXISTS. The subquery runs once for each row of `so`,
+# so 50 seeks for each row cost much more than one seek and 5 rows.
+@setup in_key_stat_analyzed
+@skip-if sqlite "query plan explanation output is different in sqlite"
+test in-key-plan-analyze-long-in-list-exists {
+    EXPLAIN QUERY PLAN SELECT count(*) FROM so WHERE EXISTS (SELECT 1 FROM st WHERE st.a = so.a AND st.b IN (0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49));
+}
+expect {
+    1|0|0|SCAN so
+    2|0|0|SEARCH st USING COVERING INDEX st_ab (a=?)
+}
+
+@setup in_key_stat_analyzed
+test in-key-analyze-long-in-list-exists {
+    SELECT count(*) FROM so WHERE EXISTS (SELECT 1 FROM st WHERE st.a = so.a AND st.b IN (0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49));
+}
+expect {
+    100
+}
+
+# Each value of `a` has 500 rows, so a seek for each of 3 IN values costs less
+# than a read of 500 rows.
+@setup in_key_stat_analyzed
+@skip-if sqlite "query plan explanation output is different in sqlite"
+test in-key-plan-analyze-many-rows-per-prefix {
+    EXPLAIN QUERY PLAN SELECT c FROM sw WHERE a = 2 AND b IN (7, 70, 300);
+}
+expect {
+    1|0|0|SEARCH sw USING INDEX sw_ab (a=? AND b=?)
+}
+
+@setup in_key_stat_analyzed
+test in-key-analyze-many-rows-per-prefix {
+    SELECT c FROM sw WHERE a = 2 AND b IN (7, 70, 300) ORDER BY c;
+}
+expect {
+    1007
+    1070
+    1300
+}
+
+@setup in_key_stat_analyzed
+test in-key-analyze-long-in-list {
+    SELECT c FROM st WHERE a = 7 AND b IN (0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49) ORDER BY c;
+}
+expect {
+    35
+    36
+    37
+    38
+    39
+}
+
+setup in_key_skip {
+    CREATE TABLE ks(a INTEGER, b, c INTEGER);
+    CREATE INDEX ks_ab ON ks(a, b);
+    CREATE TABLE kd(a INTEGER, b, c INTEGER);
+    CREATE INDEX kd_ab ON kd(a DESC, b DESC);
+    CREATE TABLE kn(a INTEGER, b TEXT COLLATE NOCASE, c INTEGER);
+    CREATE INDEX kn_ab ON kn(a, b);
+    CREATE TABLE ko(x INTEGER);
+    INSERT INTO ks VALUES (1, 2, 1), (1, 5, 2), (1, 9, 3), (1, NULL, 4), (1, 'b', 5), (2, 1, 6), (2, 3, 7), (2, 5.5, 8), (4, 0, 9), (4, 9, 10);
+    INSERT INTO kd SELECT a, b, c FROM ks;
+    INSERT INTO kn VALUES (1, 'b', 1), (1, 'D', 2), (1, 'f', 3), (2, 'A', 4), (2, 'c', 5);
+    INSERT INTO ko VALUES (1), (2), (3), (4), (NULL);
+}
+
+# A seek on an IN key that misses stops on the next row. The loop goes on
+# from the first IN value at or after the value in that row.
+@setup in_key_skip
+test in-key-skip-values-before-between-and-after-rows {
+    SELECT b, c FROM ks WHERE a = 1 AND b IN (0, 1, 2, 3, 5, 6, 10, 'a', 'b', 'c') ORDER BY b;
+    SELECT count(*) FROM ks WHERE a = 2 AND b IN (7, 8, 9);
+    SELECT b, c FROM ks WHERE a = 1 AND b IN (9, 100, 'z') ORDER BY b;
+}
+expect {
+    2|1
+    5|2
+    b|5
+    0
+    9|3
+}
+
+# The values after the last row of a key prefix cannot match, so the loop
+# ends for that outer row.
+@setup in_key_skip
+test in-key-skip-correlated {
+    SELECT x, (SELECT group_concat(c) FROM (SELECT c FROM ks WHERE ks.a = ko.x AND ks.b IN (0, 3, 5, 5.5, 9) ORDER BY c)) FROM ko ORDER BY x;
+    SELECT count(*) FROM ko WHERE EXISTS (SELECT 1 FROM ks WHERE ks.a = ko.x AND ks.b IN (6, 7, 8, 9, 10));
+}
+expect {
+    |
+    1|2,3
+    2|7,8
+    3|
+    4|9,10
+    2
+}
+
+# Two IN columns and a backward order give the same rows.
+@setup in_key_skip
+test in-key-skip-two-in-columns-backwards {
+    SELECT a, b, c FROM ks WHERE a IN (1, 2, 3, 4) AND b IN (1, 2, 3, 9) ORDER BY a DESC, b DESC;
+}
+expect {
+    4|9|10
+    2|3|7
+    2|1|6
+    1|9|3
+    1|2|1
+}
+
+# On a DESC index column, the loop does not skip IN values.
+@setup in_key_skip
+test in-key-skip-desc-index {
+    SELECT a, b, c FROM kd WHERE a = 1 AND b IN (0, 2, 5, 9, 'b', 'c') ORDER BY b DESC;
+    SELECT a, b, c FROM kd WHERE a IN (1, 2, 4) AND b IN (0, 1, 3, 9) ORDER BY a, b;
+}
+expect {
+    1|b|5
+    1|9|3
+    1|5|2
+    1|2|1
+    1|9|3
+    2|1|6
+    2|3|7
+    4|0|9
+    4|9|10
+}
+
+# The values are sorted with the collation of the index column.
+@setup in_key_skip
+test in-key-skip-nocase {
+    SELECT b, c FROM kn WHERE a = 1 AND b IN ('a', 'B', 'c', 'd', 'E', 'F') ORDER BY b;
+}
+expect {
+    b|1
+    D|2
+    f|3
+}
+
+# A LEFT JOIN row with no match still gets its NULL row.
+@setup in_key_skip
+test in-key-skip-left-join {
+    SELECT ko.x, ks.c FROM ko LEFT JOIN ks ON ks.a = ko.x AND ks.b IN (3, 9, 'b') ORDER BY ko.x, ks.c;
+}
+expect {
+    |
+    1|3
+    1|5
+    2|7
+    3|
+    4|10
+}
+
+# The loop of the IN values tries the next value, and seeks in the values
+# only when the next value is before the value in the row.
+@setup in_key_skip
+@skip-if mvcc "MVCC uses negative root page numbers, so the bytecode snapshot differs"
+snapshot in-key-skip-bytecode {
+    SELECT count(*) FROM ko WHERE EXISTS (SELECT 1 FROM ks WHERE ks.a = ko.x AND ks.b IN (6, 7, 8, 9, 10));
+}

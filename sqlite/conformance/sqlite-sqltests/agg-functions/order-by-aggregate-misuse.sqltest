@@ -1,0 +1,324 @@
+@database :memory:
+
+# Aggregate functions in ORDER BY should be rejected when the query
+# is not already an aggregate query (no GROUP BY and no aggregates
+# in SELECT/HAVING).  SQLite returns "misuse of aggregate: min()".
+
+test order-by-min-misuse {
+    CREATE TABLE test1(f1 int, f2 int);
+    INSERT INTO test1 VALUES(11,22);
+    INSERT INTO test1 VALUES(33,44);
+    SELECT f1 FROM test1 ORDER BY min(f1);
+}
+expect error {
+    misuse of aggregate: min()
+}
+
+test order-by-max-misuse {
+    CREATE TABLE test2(f1 int, f2 int);
+    INSERT INTO test2 VALUES(11,22);
+    INSERT INTO test2 VALUES(33,44);
+    SELECT f1 FROM test2 ORDER BY max(f1);
+}
+expect error {
+    misuse of aggregate: max()
+}
+
+test order-by-sum-misuse {
+    CREATE TABLE test3(f1 int, f2 int);
+    INSERT INTO test3 VALUES(11,22);
+    INSERT INTO test3 VALUES(33,44);
+    SELECT f1 FROM test3 ORDER BY sum(f1);
+}
+expect error {
+    misuse of aggregate: sum()
+}
+
+test order-by-count-misuse {
+    CREATE TABLE test4(f1 int, f2 int);
+    INSERT INTO test4 VALUES(11,22);
+    INSERT INTO test4 VALUES(33,44);
+    SELECT f1 FROM test4 ORDER BY count(f1);
+}
+expect error {
+    misuse of aggregate: count()
+}
+
+# Two-arg min() is the scalar function, not an aggregate — should succeed.
+test order-by-scalar-min-ok {
+    CREATE TABLE test5(f1 int, f2 int);
+    INSERT INTO test5 VALUES(11,22);
+    INSERT INTO test5 VALUES(33,44);
+    SELECT f1 FROM test5 ORDER BY min(f1, f2);
+}
+expect {
+    11
+    33
+}
+
+# Aggregate in ORDER BY is fine when the query has GROUP BY.
+test order-by-agg-with-group-by-ok {
+    CREATE TABLE test6(f1 int, f2 int);
+    INSERT INTO test6 VALUES(11,22);
+    INSERT INTO test6 VALUES(11,44);
+    INSERT INTO test6 VALUES(33,55);
+    SELECT f1, count(*) FROM test6 GROUP BY f1 ORDER BY min(f2);
+}
+expect {
+    11|2
+    33|1
+}
+
+# Aggregate in ORDER BY is fine when there are already aggregates in SELECT.
+test order-by-agg-with-select-agg-ok {
+    CREATE TABLE test7(f1 int, f2 int);
+    INSERT INTO test7 VALUES(11,22);
+    INSERT INTO test7 VALUES(33,44);
+    SELECT count(*) FROM test7 ORDER BY min(f1);
+}
+expect {
+    2
+}
+
+# With a window function, an aggregate anywhere in the ORDER BY of a
+# non-aggregate query is a misuse, also without a FROM clause and also
+# inside the window definition.
+test order-by-window-with-aggregate-without-from {
+    SELECT 1 ORDER BY row_number() OVER (ORDER BY sum(1));
+}
+expect error {
+    misuse of aggregate: sum()
+}
+
+test order-by-window-with-aggregate-from-table {
+    CREATE TABLE t(a INTEGER);
+    INSERT INTO t VALUES (1), (2);
+    SELECT a FROM t ORDER BY row_number() OVER (ORDER BY sum(a));
+}
+expect error {
+    misuse of aggregate: sum()
+}
+
+test order-by-window-partition-by-aggregate {
+    CREATE TABLE t(a INTEGER);
+    INSERT INTO t VALUES (1), (2);
+    SELECT a FROM t ORDER BY row_number() OVER (PARTITION BY sum(a));
+}
+expect error {
+    misuse of aggregate: sum()
+}
+
+test order-by-window-argument-aggregate {
+    SELECT 1 ORDER BY lag(sum(1)) OVER ();
+}
+expect error {
+    misuse of aggregate: sum()
+}
+
+test order-by-aggregate-next-to-window {
+    SELECT 1 ORDER BY row_number() OVER (), sum(1);
+}
+expect error {
+    misuse of aggregate: sum()
+}
+
+test order-by-aggregate-with-result-window {
+    SELECT row_number() OVER () ORDER BY sum(1);
+}
+expect error {
+    misuse of aggregate: sum()
+}
+
+# Without a window function and without FROM, the ORDER BY aggregate is allowed.
+test order-by-aggregate-without-from-ok {
+    SELECT 1 ORDER BY sum(1);
+}
+expect {
+    1
+}
+
+test order-by-window-with-aggregate-in-aggregate-query-ok {
+    SELECT sum(1) ORDER BY row_number() OVER (ORDER BY sum(1));
+}
+expect {
+    1
+}
+
+# An aggregate inside a window function of the result makes the query an
+# aggregate query, so the ORDER BY may use aggregates.
+test order-by-aggregate-with-result-window-over-aggregate-ok {
+    CREATE TABLE t(a INTEGER);
+    INSERT INTO t VALUES (1), (2);
+    SELECT row_number() OVER (ORDER BY sum(a)) FROM t ORDER BY sum(a);
+}
+expect {
+    1
+}
+
+test order-by-windows-over-aggregates-ok {
+    SELECT row_number() OVER (ORDER BY sum(1)) ORDER BY row_number() OVER (ORDER BY count(*));
+}
+expect {
+    1
+}
+
+test scalar-aggregate-order-error-names-function {
+    SELECT abs(-1 ORDER BY 1);
+}
+expect error {
+    ORDER BY may not be used with non-aggregate abs()
+}
+
+test order-by-in-a-call-of-a-function-that-does-not-exist {
+    SELECT nosuch(1 ORDER BY 1);
+}
+expect error {
+    no such function: nosuch
+}
+
+test order-by-in-a-call-of-a-function-that-does-not-exist-in-exists {
+    SELECT EXISTS (SELECT nosuch(1 ORDER BY 1));
+}
+expect error {
+    no such function: nosuch
+}
+
+test order-by-and-over-in-a-call-of-a-function-that-does-not-exist {
+    SELECT nosuch(1 ORDER BY 1) OVER ();
+}
+expect error {
+    ORDER BY may not be used with non-aggregate nosuch()
+}
+
+# SQLite refuses ORDER BY together with OVER when it parses the call. In the
+# other calls of a function that is not an aggregate it reports OVER first,
+# then FILTER, then ORDER BY.
+test over-on-a-non-aggregate-names-the-function-with-parentheses {
+    SELECT abs(1) OVER ();
+}
+expect error {
+    abs\(\) may not be used as a window function
+}
+
+test filter-and-over-on-a-non-aggregate-reports-over {
+    SELECT abs(1) FILTER (WHERE 1) OVER ();
+}
+expect error {
+    abs\(\) may not be used as a window function
+}
+
+test order-by-and-filter-on-a-non-aggregate-reports-filter {
+    SELECT abs(1 ORDER BY 1) FILTER (WHERE 1);
+}
+expect error {
+    FILTER may not be used with non-aggregate abs\(\)
+}
+
+test order-by-filter-and-over-on-a-non-aggregate-reports-order-by {
+    SELECT abs(1 ORDER BY 1) FILTER (WHERE 1) OVER ();
+}
+expect error {
+    ORDER BY may not be used with non-aggregate abs\(\)
+}
+
+test over-on-a-non-aggregate-before-a-wrong-argument-count {
+    SELECT abs(1, 2) OVER ();
+}
+expect error {
+    abs\(\) may not be used as a window function
+}
+
+test order-by-and-over-on-a-non-aggregate-before-a-wrong-argument-count {
+    SELECT abs(1, 2 ORDER BY 1) OVER ();
+}
+expect error {
+    ORDER BY may not be used with non-aggregate abs\(\)
+}
+
+test ordered-window-error-names-function {
+    SELECT group_concat(1 ORDER BY 1) OVER ();
+}
+expect error {
+    ORDER BY may not be used with non-aggregate group_concat()
+}
+
+test scalar-order-by-where {
+    CREATE TABLE t(a,b);
+    INSERT INTO t VALUES(-1,2);
+    SELECT 1 FROM t WHERE abs(a ORDER BY b)=1;
+}
+expect error {
+    ORDER BY may not be used with non-aggregate abs()
+}
+
+test scalar-order-by-group-by {
+    CREATE TABLE t(a,b);
+    INSERT INTO t VALUES(-1,2);
+    SELECT count(*) FROM t GROUP BY abs(a ORDER BY b);
+}
+expect error {
+    ORDER BY may not be used with non-aggregate abs()
+}
+
+test scalar-order-by-update-set {
+    CREATE TABLE t(a,b);
+    INSERT INTO t VALUES(-1,2);
+    UPDATE t SET a=abs(a ORDER BY b);
+}
+expect error {
+    ORDER BY may not be used with non-aggregate abs()
+}
+
+test scalar-order-by-update-where {
+    CREATE TABLE t(a,b);
+    INSERT INTO t VALUES(-1,2);
+    UPDATE t SET a=1 WHERE abs(a ORDER BY b)=1;
+}
+expect error {
+    ORDER BY may not be used with non-aggregate abs()
+}
+
+test scalar-order-by-delete {
+    CREATE TABLE t(a,b);
+    INSERT INTO t VALUES(-1,2);
+    DELETE FROM t WHERE abs(a ORDER BY b)=1;
+}
+expect error {
+    ORDER BY may not be used with non-aggregate abs()
+}
+
+test scalar-order-by-insert {
+    CREATE TABLE t(a,b);
+    INSERT INTO t VALUES(-1,2);
+    INSERT INTO t VALUES(abs(-1 ORDER BY 1),2);
+}
+expect error {
+    ORDER BY may not be used with non-aggregate abs()
+}
+
+test scalar-order-by-returning {
+    CREATE TABLE t(a,b);
+    INSERT INTO t VALUES(-1,2);
+    DELETE FROM t RETURNING abs(a ORDER BY b);
+}
+expect error {
+    ORDER BY may not be used with non-aggregate abs()
+}
+
+test scalar-order-by-check {
+    CREATE TABLE t(a,b);
+    INSERT INTO t VALUES(-1,2);
+    CREATE TABLE checked(a,b,CHECK(abs(a ORDER BY b)=1));
+}
+expect error {
+    ORDER BY may not be used with non-aggregate abs()
+}
+
+test scalar-order-by-index {
+    CREATE TABLE t(a,b);
+    INSERT INTO t VALUES(-1,2);
+    CREATE INDEX bad ON t(abs(a ORDER BY b));
+}
+expect error {
+    ORDER BY may not be used with non-aggregate abs()
+}

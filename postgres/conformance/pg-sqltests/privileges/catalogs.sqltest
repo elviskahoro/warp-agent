@@ -1,0 +1,63 @@
+# Which catalog tables a role that is not a superuser may read through the
+# PostgreSQL frontend.
+# PostgreSQL roles belong to the whole server, not to one database, so every
+# test uses its own role names.
+
+@database :memory:
+
+test role-without-privileges-can-read-catalogs {
+    CREATE TABLE rc_table (x int);
+    CREATE ROLE rc_reader;
+    SET ROLE rc_reader;
+    SELECT CASE WHEN count(*) > 0 THEN 'readable' ELSE 'empty' END FROM pg_roles;
+    SELECT CASE WHEN count(*) > 0 THEN 'readable' ELSE 'empty' END FROM pg_class;
+}
+expect {
+    readable
+    readable
+}
+
+test role-reads-the-privileges-of-a-table-in-relacl {
+    CREATE ROLE ca_relacl_reader;
+    CREATE TABLE ca_relacl (id INT);
+    GRANT SELECT ON ca_relacl TO ca_relacl_reader;
+    SET ROLE ca_relacl_reader;
+    SELECT relacl FROM pg_class WHERE relname = 'ca_relacl';
+}
+expect {
+    {postgres=arwdDxtm/postgres,ca_relacl_reader=r/postgres}
+}
+
+# The engine keeps its catalogs, such as the roles and the privileges of
+# each table, in __turso_internal_* tables. PostgreSQL has no such
+# relations, so no statement can name them, whatever its role is.
+test role-cannot-read-the-engine-catalog-tables {
+    CREATE ROLE gs_catalog_reader;
+    SET ROLE gs_catalog_reader;
+    SELECT * FROM pg_catalog.__turso_internal_authid;
+}
+@sqlstate 42P01
+expect error {
+    relation "pg_catalog.__turso_internal_authid" does not exist
+}
+
+test superuser-cannot-read-the-engine-catalog-tables {
+    CREATE ROLE gs_catalog_listed;
+    SELECT rolname FROM pg_catalog.__turso_internal_authid WHERE rolname = 'gs_catalog_listed';
+}
+@sqlstate 42P01
+expect error {
+    relation "pg_catalog.__turso_internal_authid" does not exist
+}
+
+# The oid counter is a sequence of the engine. No statement can name it, as
+# in PostgreSQL, which has no such relation.
+test role-cannot-take-an-oid-from-the-oid-counter {
+    CREATE ROLE gs_oid_taker;
+    SET ROLE gs_oid_taker;
+    SELECT nextval('__turso_internal_oids');
+}
+@sqlstate 42P01
+expect error {
+    relation "__turso_internal_oids" does not exist
+}
