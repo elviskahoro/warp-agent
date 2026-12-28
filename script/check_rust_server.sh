@@ -5,5 +5,6 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 export PATH="${HOME}/.cargo/bin:${PATH}"
 cd "$ROOT"
 ./script/smoke_rust_stack.sh
+./script/smoke_graphql.sh
 cargo test -p warp-core -p warp-gateway --quiet
 echo "==> check_rust_server: ok"

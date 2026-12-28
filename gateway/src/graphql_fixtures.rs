@@ -247,6 +247,11 @@ pub fn embedded_user_body() -> IndexMap<Name, Value> {
     user.insert(Name::new("discoverableWorkspaces"), Value::List(vec![]));
     user.insert(Name::new("completedOzWebappFtue"), Value::from(true));
     user.insert(Name::new("chatgptConnection"), Value::Null);
+    let mut settings = IndexMap::new();
+    settings.insert(Name::new("isCloudConversationStorageEnabled"), Value::from(true));
+    settings.insert(Name::new("isCrashReportingEnabled"), Value::from(true));
+    settings.insert(Name::new("isTelemetryEnabled"), Value::from(false));
+    user.insert(Name::new("settings"), Value::Object(settings));
     user
 }
 
@@ -317,6 +322,12 @@ pub fn updated_cloud_objects() -> Result<Value, async_graphql::Error> {
         Value::from("UpdatedCloudObjectsOutput"),
     );
     out.insert(Name::new("genericStringObjects"), Value::List(objects));
+    let mut deleted = IndexMap::new();
+    deleted.insert(Name::new("folderUids"), Value::List(vec![]));
+    deleted.insert(Name::new("genericStringObjectUids"), Value::List(vec![]));
+    deleted.insert(Name::new("notebookUids"), Value::List(vec![]));
+    deleted.insert(Name::new("workflowUids"), Value::List(vec![]));
+    out.insert(Name::new("deletedObjectUids"), Value::Object(deleted));
     out.insert(
         Name::new("responseContext"),
         Value::Object(response_context()),

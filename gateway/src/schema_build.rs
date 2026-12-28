@@ -18,6 +18,7 @@ use async_graphql::{Name, Value};
 use indexmap::IndexMap;
 
 use crate::overrides::{OverrideContext, resolve_override};
+use crate::sdl_defaults::SdlDefaults;
 
 const BUILTIN_SCALARS: &[&str] = &["String", "Int", "Float", "Boolean", "ID"];
 const SDL: &str = include_str!("../schema/warp_schema.graphql");
@@ -26,6 +27,7 @@ pub struct DefaultContext {
     pub enum_first: HashMap<String, String>,
     pub union_first: HashMap<String, String>,
     pub interface_impl: HashMap<String, String>,
+    pub sdl: SdlDefaults,
 }
 
 pub fn build_warp_schema(overrides: Arc<OverrideContext>) -> Result<Schema, SchemaError> {
@@ -34,7 +36,7 @@ pub fn build_warp_schema(overrides: Arc<OverrideContext>) -> Result<Schema, Sche
 
 pub fn build_schema(sdl: &str, overrides: Arc<OverrideContext>) -> Result<Schema, SchemaError> {
     let doc = parse_schema(sdl).expect("warp_schema.graphql must parse");
-    let ctx = Arc::new(collect_metadata(&doc));
+    let ctx = Arc::new(default_context_from_sdl(sdl));
     let (query, mutation, subscription) = root_names(&doc);
 
     let mut builder = Schema::build(
@@ -98,55 +100,13 @@ pub fn build_schema(sdl: &str, overrides: Arc<OverrideContext>) -> Result<Schema
     builder.finish()
 }
 
-fn collect_metadata(doc: &ServiceDocument) -> DefaultContext {
-    let mut enum_first = HashMap::new();
-    let mut union_first = HashMap::new();
-    let mut interface_impl: HashMap<String, String> = HashMap::new();
-    let mut object_implements: Vec<(String, Vec<String>)> = Vec::new();
-
-    for def in &doc.definitions {
-        let TypeSystemDefinition::Type(t) = def else {
-            continue;
-        };
-        let td = &t.node;
-        let name = td.name.node.to_string();
-        match &td.kind {
-            TypeKind::Enum(e) => {
-                if let Some(v) = e.values.first() {
-                    enum_first.insert(name, v.node.value.node.to_string());
-                }
-            }
-            TypeKind::Union(u) => {
-                let member = u
-                    .members
-                    .iter()
-                    .map(|m| m.node.to_string())
-                    .find(|n| !n.contains("Error"))
-                    .or_else(|| u.members.first().map(|m| m.node.to_string()));
-                if let Some(m) = member {
-                    union_first.insert(name, m);
-                }
-            }
-            TypeKind::Object(o) => {
-                let impls: Vec<String> = o
-                    .implements
-                    .iter()
-                    .map(|i| i.node.to_string())
-                    .collect();
-                object_implements.push((name, impls));
-            }
-            _ => {}
-        }
-    }
-    for (obj, impls) in object_implements {
-        for iface in impls {
-            interface_impl.entry(iface).or_insert(obj.clone());
-        }
-    }
+fn default_context_from_sdl(sdl: &str) -> DefaultContext {
+    let sdl_defaults = SdlDefaults::from_sdl(sdl);
     DefaultContext {
-        enum_first,
-        union_first,
-        interface_impl,
+        enum_first: sdl_defaults.enum_first.clone(),
+        union_first: sdl_defaults.union_first.clone(),
+        interface_impl: sdl_defaults.interface_impl.clone(),
+        sdl: sdl_defaults,
     }
 }
 
@@ -334,23 +294,7 @@ fn wrap_value(ty: &TypeRef, value: Value, ctx: &DefaultContext) -> FieldValue<'s
 }
 
 fn default_for_named(name: &str, ctx: &DefaultContext) -> Option<Value> {
-    match name {
-        "String" | "ID" | "ContentHash" | "NodeHash" => Some(Value::from("")),
-        "Int" | "Uint" => Some(Value::from(0)),
-        "Float" => Some(Value::from(0.0)),
-        "Boolean" => Some(Value::from(false)),
-        "Time" => Some(Value::from("1970-01-01T00:00:00Z")),
-        _ if ctx.enum_first.contains_key(name) => {
-            Some(Value::Enum(Name::new(ctx.enum_first[name].clone())))
-        }
-        _ if ctx.union_first.contains_key(name) => {
-            let member = &ctx.union_first[name];
-            let mut map = IndexMap::new();
-            map.insert(Name::new("__typename"), Value::from(member.clone()));
-            Some(Value::Object(map))
-        }
-        _ => Some(Value::Object(IndexMap::new())),
-    }
+    Some(ctx.sdl.value_for_type(name))
 }
 
 fn enums(doc: &ServiceDocument) -> Vec<async_graphql::dynamic::Enum> {

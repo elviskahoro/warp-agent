@@ -5,12 +5,16 @@ pub mod auth;
 pub mod environments;
 pub mod events;
 pub mod graphql;
+pub mod graphql_embedded;
 pub mod graphql_fixtures;
 pub mod graphql_queries;
+#[cfg(test)]
+mod graphql_smoke;
 pub mod messages;
 pub mod overrides;
 pub mod proxy;
 pub mod schema_build;
+pub mod sdl_defaults;
 pub mod sessions;
 pub mod state;
 

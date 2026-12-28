@@ -12,6 +12,11 @@ use indexmap::IndexMap;
 use reqwest::Client;
 use serde::Deserialize;
 
+use crate::graphql_embedded::{
+    self, cloud_object_output, create_agent_task_output, create_agent_task_via_core,
+    issue_task_identity_token, mutation_response, prewarmed_sandbox_config, root_default,
+    task_execution_config_field, task_query_output, task_secrets_output,
+};
 use crate::graphql_fixtures::{
     self, EPOCH, object_metadata, object_permissions, space_owner, updated_cloud_objects,
     user_output,
@@ -47,10 +52,65 @@ pub async fn resolve_override(
             list_ai_conversations(ctx, conversation_ids_filter(resolver)).await?,
         )),
         "RootQuery.getCloudEnvironments" => Ok(Some(graphql_fixtures::get_cloud_environments()?)),
-        _ => {
-            let _ = resolver;
-            Ok(None)
+        "RootQuery.task" => {
+            let task_id = graphql_embedded::input_string(resolver, "input", "taskId")
+                .unwrap_or_else(|| graphql_embedded::new_task_id());
+            Ok(Some(task_query_output(&task_id)))
         }
+        "RootQuery.taskSecrets" => {
+            let include_gateway =
+                graphql_embedded::input_bool(resolver, "input", "includeGateway").unwrap_or(false);
+            Ok(Some(task_secrets_output(include_gateway)))
+        }
+        "RootQuery.cloudObject" => {
+            if let Some(uid) = graphql_embedded::input_string(resolver, "input", "uid") {
+                if let Some(v) = cloud_object_output(&uid) {
+                    return Ok(Some(v));
+                }
+            }
+            Ok(root_default("RootQuery.cloudObject"))
+        }
+        "Task.executionConfig" => Ok(task_execution_config_field(resolver, None)),
+        "RootMutation.updateAgentTask" => {
+            Ok(Some(mutation_response("UpdateAgentTaskOutput")))
+        }
+        "RootMutation.createAgentTask" => {
+            let prompt = graphql_embedded::input_string(resolver, "input", "prompt")
+                .unwrap_or_else(|| "agent task".into());
+            let title = graphql_embedded::input_string(resolver, "input", "title")
+                .filter(|s| !s.is_empty())
+                .unwrap_or_else(|| prompt.clone());
+            let parent = graphql_embedded::input_string(resolver, "input", "parentRunId");
+            let env_uid = graphql_embedded::input_string(resolver, "input", "environmentUid");
+            let repo = env_uid.and_then(|uid| {
+                crate::environments::environments()
+                    .iter()
+                    .find(|e| e.uid == uid)
+                    .map(|e| format!("https://github.com/{}/{}.git", e.owner, e.repo))
+            });
+            let task_id = create_agent_task_via_core(
+                ctx,
+                &prompt,
+                &title,
+                parent.as_deref(),
+                repo.as_deref(),
+            )
+            .await
+            .unwrap_or_else(|_| graphql_embedded::new_task_id());
+            Ok(Some(create_agent_task_output(&task_id)))
+        }
+        "RootMutation.issueTaskIdentityToken" => Ok(Some(issue_task_identity_token())),
+        "RootMutation.prewarmedSandboxConfig" => {
+            let sandbox_id = graphql_embedded::input_string(resolver, "input", "sandboxId")
+                .unwrap_or_else(|| "sandbox".into());
+            Ok(Some(prewarmed_sandbox_config(&sandbox_id)))
+        }
+        key if key.starts_with("RootQuery.") => Ok(root_default(key)),
+        key if key.starts_with("RootMutation.") => {
+            let field = key.strip_prefix("RootMutation.").unwrap_or(key);
+            Ok(Some(crate::sdl_defaults::SdlDefaults::embedded().mutation_output_default(field)))
+        }
+        _ => Ok(None),
     }
 }
 
@@ -141,7 +201,7 @@ async fn list_ai_conversations(
     ctx: &Arc<OverrideContext>,
     wanted: Option<HashSet<String>>,
 ) -> Result<Value, async_graphql::Error> {
-    let runs = core_runs(ctx).await?;
+    let runs = core_runs(ctx).await.unwrap_or_default();
     let space = space_owner();
     let mut conversations = Vec::new();
     for r in runs {

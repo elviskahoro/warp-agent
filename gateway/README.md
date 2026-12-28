@@ -28,7 +28,8 @@ Environment (parity with Python gateway):
 ## Status
 
 - SDL → dynamic schema at startup (`schema_build.rs`, `include_str!` on `schema/warp_schema.graphql`)
-- Overrides: `user`, `updatedCloudObjects`, `listAIConversations`, `warpDriveUpdates` (polling)
+- Embedded GraphQL: `sdl_defaults.rs` fills every output type like Python `gen_schema.default`; `graphql_embedded.rs` adds real agent/cloud data; smoke tests execute **all** `RootQuery` and `RootMutation` fields (`script/smoke_graphql.sh`)
+- Subscription: `warpDriveUpdates` (polls core runs)
 - `/graphql/v2` HTTP + WS (auth middleware), `/api/v1/*` reverse proxy + `agent/run` repo injection
 - Agent messages, harness pending-inputs, SSE `agent/events/stream`, session WS relay `/sessions/join/…`
 - Parity tests: `./script/test_gateway` (port of Python `test_gateway.py`)

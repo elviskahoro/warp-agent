@@ -48,7 +48,7 @@ and the all-Rust server stack (`warp-core` + `warp-gateway`) — no Mojo runtime
 | Crate | Role |
 | --- | --- |
 | `core/` (`warp-core`) | Agent REST API + session WebSocket (replaces **mojo-warp-server**) |
-| `gateway/` (`warp-gateway`) | GraphQL `/graphql/v2`, messages, SSE, REST proxy to core |
+| `gateway/` (`warp-gateway`) | Full Warp GraphQL SDL on `/graphql/v2` (embedded defaults + agent overrides), messages, SSE, REST proxy to core |
 | `server/` (`warp-server`) | One process: core on 8081/8082 + gateway on `PORT` (8080) |
 
 ```bash
@@ -57,7 +57,7 @@ cargo run -p warp-server          # recommended local / Modal layout
 cargo run -p warp-core            # PORT=8081, WARP_WS_PORT=8082
 CORE_URL=http://127.0.0.1:8081 cargo run -p warp-gateway
 ./script/smoke_rust_stack.sh      # core + gateway + gateway unit tests
-./script/check_rust_server.sh     # smoke + all core/gateway unit tests
+./script/check_rust_server.sh     # smoke + GraphQL full-surface tests + core/gateway unit tests
 ```
 
 Embedded server layout and remaining gaps: [docs/rust-embedded-server.md](docs/rust-embedded-server.md).

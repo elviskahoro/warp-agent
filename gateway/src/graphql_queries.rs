@@ -148,3 +148,109 @@ query GetWorkspacesMetadataForUser($requestContext: RequestContext!) {
   }
 }
 "#;
+
+/// Subset of warp `ExecutionBootstrap` (task + taskSecrets + executionConfig).
+pub const EXECUTION_BOOTSTRAP: &str = r#"
+query ExecutionBootstrap(
+  $executionId: ID!
+  $supportsAssignmentCommands: Boolean!
+  $supportsDeferredRepositories: Boolean!
+  $supportsSessionAgentMessages: Boolean!
+  $supportsSessionLifecycleEvents: Boolean!
+  $secretsInput: TaskSecretsInput!
+  $taskInput: TaskInput!
+  $requestContext: RequestContext!
+) {
+  taskSecrets(input: $secretsInput, requestContext: $requestContext) {
+    __typename
+    ... on TaskSecretsOutput {
+      secrets { name }
+      gateway {
+        version
+        modelId
+        protocol
+        baseUrl
+        model
+        credential { type apiKey }
+      }
+      responseContext { serverVersion }
+    }
+  }
+  task(input: $taskInput, requestContext: $requestContext) {
+    __typename
+    ... on TaskOutput {
+      task {
+        taskId
+        attachments { filename }
+        executionConfig(
+          executionId: $executionId
+          supportsAssignmentCommands: $supportsAssignmentCommands
+          supportsDeferredRepositories: $supportsDeferredRepositories
+          supportsAgentHooks: true
+          supportsDeferredAgentHooks: $supportsDeferredRepositories
+          supportsSessionAgentMessages: $supportsSessionAgentMessages
+          supportsSessionLifecycleEvents: $supportsSessionLifecycleEvents
+        ) {
+          taskId
+          executionId
+          harness
+          mcpServersJson
+          repositories { forge owner name }
+          setupCommands
+          agentHookSources { path }
+        }
+      }
+      responseContext { serverVersion }
+    }
+  }
+}
+"#;
+
+pub const GET_USER_SETTINGS: &str = r#"
+query GetUserSettings($requestContext: RequestContext!) {
+  user(requestContext: $requestContext) {
+    __typename
+    ... on UserOutput {
+      user {
+        settings {
+          isCloudConversationStorageEnabled
+          isCrashReportingEnabled
+          isTelemetryEnabled
+        }
+      }
+    }
+  }
+}
+"#;
+
+pub const UPDATED_CLOUD_OBJECTS: &str = r#"
+query UpdatedCloudObjects($input: UpdatedCloudObjectsInput!, $requestContext: RequestContext!) {
+  updatedCloudObjects(input: $input, requestContext: $requestContext) {
+    __typename
+    ... on UpdatedCloudObjectsOutput {
+      deletedObjectUids {
+        folderUids
+        genericStringObjectUids
+      }
+      genericStringObjects {
+        format
+        serializedModel
+        metadata { uid }
+      }
+      responseContext { serverVersion }
+    }
+  }
+}
+"#;
+
+pub const LIST_MANAGED_SECRETS: &str = r#"
+query ListManagedSecrets($input: ManagedSecretsInput!, $requestContext: RequestContext!) {
+  managedSecrets(input: $input, requestContext: $requestContext) {
+    __typename
+    ... on ManagedSecretsOutput {
+      managedSecrets { name createdAt }
+      responseContext { serverVersion }
+    }
+  }
+}
+"#;
