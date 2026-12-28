@@ -57,7 +57,10 @@ cargo run -p warp-server          # recommended local / Modal layout
 cargo run -p warp-core            # PORT=8081, WARP_WS_PORT=8082
 CORE_URL=http://127.0.0.1:8081 cargo run -p warp-gateway
 ./script/smoke_rust_stack.sh      # core + gateway + gateway unit tests
+./script/check_rust_server.sh     # smoke + all core/gateway unit tests
 ```
+
+Embedded server layout and remaining gaps: [docs/rust-embedded-server.md](docs/rust-embedded-server.md).
 
 GraphQL framework notes: [docs/rust-graphql-framework-choice.md](docs/rust-graphql-framework-choice.md).
 `CORE_URL` (or legacy `MOJO_URL`) points the gateway at `warp-core`.
