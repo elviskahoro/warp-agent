@@ -1,4 +1,4 @@
-//! Reverse proxy to the Mojo core and `environment_id` → `repo` on `agent/run`.
+//! Reverse proxy to warp-core and `environment_id` → `repo` on `agent/run`.
 
 use poem::http::StatusCode;
 use poem::{Endpoint, Request, Response, Result};
@@ -10,7 +10,7 @@ use crate::environments;
 #[derive(Clone)]
 pub struct ProxyState {
     pub client: Client,
-    pub mojo_url: String,
+    pub core_url: String,
 }
 
 #[derive(Clone)]
@@ -43,7 +43,7 @@ impl Endpoint for ApiProxy {
         let query = uri.query().map(|q| format!("?{q}")).unwrap_or_default();
         let url = format!(
             "{}{}{}",
-            self.0.mojo_url.trim_end_matches('/'),
+            self.0.core_url.trim_end_matches('/'),
             path,
             query
         );

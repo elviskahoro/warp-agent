@@ -173,7 +173,7 @@ async fn mojo_runs_reads_mock_server() {
         server.uri(),
         String::new(),
     ));
-    let runs = crate::overrides::mojo_runs_for_test(&ctx).await.expect("runs");
+    let runs = crate::overrides::core_runs_for_test(&ctx).await.expect("runs");
     assert_eq!(runs[0].run_id, "run-1");
 }
 
@@ -219,6 +219,7 @@ async fn list_ai_conversations_http_returns_ok() {
         .mount(&server)
         .await;
     unsafe {
+        std::env::set_var("CORE_URL", server.uri());
         std::env::set_var("MOJO_URL", server.uri());
     }
     let q = "{ listAIConversations(input:{}, requestContext:{clientContext:{}, osContext:{}}) { __typename ... on ListAIConversationsOutput { conversations { conversationId } } } }";

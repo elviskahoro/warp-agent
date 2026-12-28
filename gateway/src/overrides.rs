@@ -18,15 +18,15 @@ const EPOCH: &str = "1970-01-01T00:00:00Z";
 
 pub struct OverrideContext {
     pub http: Client,
-    pub mojo_url: String,
+    pub core_url: String,
     pub token: String,
 }
 
 impl OverrideContext {
-    pub fn new(http: Client, mojo_url: String, token: String) -> Arc<Self> {
+    pub fn new(http: Client, core_url: String, token: String) -> Arc<Self> {
         Arc::new(Self {
             http,
-            mojo_url,
+            core_url,
             token,
         })
     }
@@ -64,7 +64,7 @@ impl OverrideContext {
             let mut interval = tokio::time::interval(Duration::from_secs(1));
             loop {
                 interval.tick().await;
-                let runs = match mojo_runs(&ctx).await {
+                let runs = match core_runs(&ctx).await {
                     Ok(r) => r,
                     Err(_) => continue,
                 };
@@ -236,7 +236,7 @@ async fn list_ai_conversations(
     ctx: &Arc<OverrideContext>,
     wanted: Option<HashSet<String>>,
 ) -> Result<Value, async_graphql::Error> {
-    let runs = mojo_runs(ctx).await?;
+    let runs = core_runs(ctx).await?;
     let space = space_owner();
     let mut conversations = Vec::new();
     for r in runs {
@@ -342,14 +342,14 @@ pub(crate) struct RunRow {
 }
 
 #[cfg(test)]
-pub(crate) async fn mojo_runs_for_test(
+pub(crate) async fn core_runs_for_test(
     ctx: &Arc<OverrideContext>,
 ) -> Result<Vec<RunRow>, async_graphql::Error> {
-    mojo_runs(ctx).await
+    core_runs(ctx).await
 }
 
-async fn mojo_runs(ctx: &Arc<OverrideContext>) -> Result<Vec<RunRow>, async_graphql::Error> {
-    let url = format!("{}/api/v1/agent/runs", ctx.mojo_url.trim_end_matches('/'));
+async fn core_runs(ctx: &Arc<OverrideContext>) -> Result<Vec<RunRow>, async_graphql::Error> {
+    let url = format!("{}/api/v1/agent/runs", ctx.core_url.trim_end_matches('/'));
     let resp = ctx
         .http
         .get(url)

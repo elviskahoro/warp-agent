@@ -1,5 +1,5 @@
 [workspace]
 resolver = "3"
-members = ["gateway"]
-default-members = ["gateway"]
+members = ["core", "gateway", "server"]
+default-members = ["gateway", "core"]
 exclude = ["dbos-tursopg-integration"]

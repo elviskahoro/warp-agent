@@ -41,17 +41,26 @@ Fetch a submodule with
 
 This repo is the **canonical** stack: fork subtrees, path-linked builds
 (e.g. `warp/crates/agent-session` → `../turso/postgres/*`, `../dbos-rust`),
-and the Rust gateway — not a separate `mojo-warp-server` tree elsewhere.
+and the all-Rust server stack (`warp-core` + `warp-gateway`) — no Mojo runtime.
 
-## Gateway (`warp-gateway`)
+## Server stack (all Rust)
 
-`gateway/` — Poem + async-graphql HTTP front (GraphQL `/graphql/v2`, REST
-proxy to the core on `MOJO_URL`, messages, SSE, session WebSocket relay).
-See [framework choice](docs/rust-graphql-framework-choice.md).
+| Crate | Role |
+| --- | --- |
+| `core/` (`warp-core`) | Agent REST API + session WebSocket (replaces **mojo-warp-server**) |
+| `gateway/` (`warp-gateway`) | GraphQL `/graphql/v2`, messages, SSE, REST proxy to core |
+| `server/` (`warp-server`) | One process: core on 8081/8082 + gateway on `PORT` (8080) |
 
 ```bash
-cargo run -p warp-gateway
+cargo run -p warp-server          # recommended local / Modal layout
+# or separately:
+cargo run -p warp-core            # PORT=8081, WARP_WS_PORT=8082
+CORE_URL=http://127.0.0.1:8081 cargo run -p warp-gateway
+./script/smoke_rust_stack.sh      # core + gateway + gateway unit tests
 ```
+
+GraphQL framework notes: [docs/rust-graphql-framework-choice.md](docs/rust-graphql-framework-choice.md).
+`CORE_URL` (or legacy `MOJO_URL`) points the gateway at `warp-core`.
 
 Blaze dev loop (Conductor → RWX when Landlock is missing): see [`AGENTS.md`](AGENTS.md).
 

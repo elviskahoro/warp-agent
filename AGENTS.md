@@ -35,4 +35,6 @@ Skill for agents: **`dbos-turso-compat-check`** (`.agents/skills/dbos-turso-comp
 
 **warp/** workspace: Blaze rejects `[patch.crates-io]` (`UnsupportedPatchSource`) and many `git` workspace deps until those are vendored like `warp-workflows`. Use `./script/blaze-gateway` or cargo for the GraphQL gateway; use cargo/nextest for the full Warp app until Blaze catches up.
 
+**Server stack (no Mojo):** `warp-core` + `warp-gateway`, or `cargo run -p warp-server`. Smoke: `./script/smoke_rust_stack.sh`.
+
 Turso-specific Blaze/DBOS notes: `turso/AGENTS.md`, `turso/docs/postgres/BLAZE.md`.

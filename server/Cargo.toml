@@ -1,0 +1,18 @@
+[package]
+name = "warp-server"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "Combined warp-core + warp-gateway (all-Rust stack)"
+
+[[bin]]
+name = "warp-server"
+path = "src/main.rs"
+
+[dependencies]
+poem = { version = "3.1", features = ["websocket"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "signal"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+warp-core = { path = "../core" }
+warp-gateway = { path = "../gateway" }
