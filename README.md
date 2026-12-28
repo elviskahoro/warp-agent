@@ -28,3 +28,12 @@ The `bristol-ventures` monorepo carries the same `warp/` fork at
 server, CI). This repo is the self-contained fork bundle for embedded
 builds: `warp/crates/agent-session` can depend on `../turso/postgres/*`
 and `../dbos-rust` by path.
+
+## Gateway (Rust GraphQL front)
+
+`gateway/` — Poem + async-graphql replacement for the Python Strawberry gateway
+([framework choice](docs/rust-graphql-framework-choice.md), [bristol-ventures#141](https://github.com/SanhedrinTech/bristol-ventures/issues/141)).
+
+```bash
+cargo run -p warp-gateway
+```

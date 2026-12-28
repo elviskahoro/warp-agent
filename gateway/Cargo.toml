@@ -1,0 +1,16 @@
+[package]
+name = "warp-gateway"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "Rust GraphQL gateway (Poem + async-graphql) replacing Strawberry"
+
+[dependencies]
+async-graphql = { version = "7.2", default-features = false, features = [
+    "dynamic-schema",
+] }
+async-graphql-poem = { version = "7.2", default-features = false }
+poem = { version = "3.1", features = ["websocket"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "signal"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
