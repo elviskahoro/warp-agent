@@ -23,6 +23,14 @@ git subtree pull --prefix=<dir> --squash <remote> <branch>
 Remotes: `warpfork` = elviskahoro/warp, `tursofork` = elviskahoro/turso,
 `dbosfork` = elviskahoro/dbos-transact-rust.
 
+Vendor agent frameworks live under `vendors/` as submodules tracking their
+default branch (`main`; `master` for `jcode`/`octomind`): `goose`, `pi`,
+`Codewhale`, `jcode`, `openwarp`, `amazon-q-developer-cli`, `ante`, `thClaws`,
+`alphacode`, `octomind`, `aichat`, `gascity`, `adk-python`. Fetch them with
+`git submodule update --init --depth 1 vendors/<name>`; bump all to latest
+with `git submodule update --remote`. (`vendors/blaze` and
+`vendors/warp-workflows` are vendored trees, not submodules.)
+
 This repo is the **canonical** stack: fork subtrees, path-linked builds
 (e.g. `warp/crates/agent-session` → `../turso/postgres/*`, `../dbos-rust`),
 and the Rust gateway — not a separate `mojo-warp-server` tree elsewhere.
