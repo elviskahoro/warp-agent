@@ -53,6 +53,34 @@ fn row_lock_skip_locked_workers_claim_distinct_rows(db: TempDatabase) {
     );
 }
 
+/// Issue #135: NOWAIT must error when another session holds `FOR UPDATE` on the row.
+#[turso_macros::test]
+fn row_lock_nowait_fails_when_row_already_locked(db: TempDatabase) {
+    let writer = db.connect_postgres();
+    writer
+        .execute("CREATE TABLE queue (id int PRIMARY KEY, payload text)")
+        .unwrap();
+    writer
+        .execute("INSERT INTO queue VALUES (1, 'job-1')")
+        .unwrap();
+    let holder = db.connect_postgres();
+    let waiter = db.connect_postgres();
+    holder.execute("BEGIN").unwrap();
+    holder
+        .execute("SELECT id FROM queue WHERE id = 1 FOR UPDATE")
+        .unwrap();
+    waiter.execute("BEGIN").unwrap();
+    let err = waiter
+        .prepare("SELECT id FROM queue WHERE id = 1 FOR UPDATE NOWAIT")
+        .unwrap()
+        .run_collect_rows()
+        .unwrap_err();
+    assert!(
+        err.to_string().contains("could not obtain lock"),
+        "expected lock_not_available, got: {err}"
+    );
+}
+
 /// DBOS listen-notify migrations install AFTER INSERT triggers that call `pg_notify`.
 #[turso_macros::test]
 fn after_insert_row_trigger_runs_plpgsql(db: TempDatabase) {
@@ -150,6 +178,27 @@ fn dbos_parallel_unnest_zip_arrays(db: TempDatabase) {
             [Value::build_text("b"), Value::build_text("2")],
         ]
     );
+}
+
+/// dbos-mojo serializes schema migrations with `pg_advisory_xact_lock(7283001)`.
+#[turso_macros::test]
+fn pg_advisory_xact_lock_is_available(db: TempDatabase) {
+    let conn = db.connect_postgres();
+    conn.execute("BEGIN").unwrap();
+    rows(&conn, "SELECT pg_advisory_xact_lock(7283001::bigint)");
+    conn.execute("COMMIT").unwrap();
+}
+
+/// Catalog lists session and xact advisory helpers; each internal `prosrc` must resolve.
+#[turso_macros::test]
+fn advisory_lock_functions_are_wired(db: TempDatabase) {
+    let conn = db.connect_postgres();
+    conn.execute("BEGIN").unwrap();
+  rows(&conn, "SELECT pg_advisory_xact_lock(1, 2)");
+    rows(&conn, "SELECT pg_try_advisory_xact_lock_shared(3::bigint)");
+    rows(&conn, "SELECT pg_try_advisory_lock(4, 5)");
+    conn.execute("COMMIT").unwrap();
+    rows(&conn, "SELECT pg_advisory_unlock_all()");
 }
 
 /// DBOS background jobs and rate-limited queue claims use `pg_try_advisory_xact_lock`.
