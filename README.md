@@ -11,7 +11,7 @@ no external services except LLM API calls.
 | `dbos-rust/` | DBOS Rust SDK fork | `elviskahoro/dbos-transact-rust@main` (fork of `dbos-inc/dbos-transact-rust`) |
 
 Imported with `git subtree add --squash` (LFS smudge skipped; Windows
-binaries under `warp/` stay LFS pointers, as in the monorepo).
+binaries under `warp/` stay LFS pointers).
 
 Update a fork:
 
@@ -23,16 +23,15 @@ git subtree pull --prefix=<dir> --squash <remote> <branch>
 Remotes: `warpfork` = elviskahoro/warp, `tursofork` = elviskahoro/turso,
 `dbosfork` = elviskahoro/dbos-transact-rust.
 
-The `bristol-ventures` monorepo carries the same `warp/` fork at
-`main-projects/warp-agent/warp` plus project glue (RWX configs, Mojo
-server, CI). This repo is the self-contained fork bundle for embedded
-builds: `warp/crates/agent-session` can depend on `../turso/postgres/*`
-and `../dbos-rust` by path.
+This repo is the **canonical** stack: fork subtrees, path-linked builds
+(e.g. `warp/crates/agent-session` → `../turso/postgres/*`, `../dbos-rust`),
+and the Rust gateway — not a separate `mojo-warp-server` tree elsewhere.
 
-## Gateway (Rust GraphQL front)
+## Gateway (`warp-gateway`)
 
-`gateway/` — Poem + async-graphql replacement for the Python Strawberry gateway
-([framework choice](docs/rust-graphql-framework-choice.md), [bristol-ventures#141](https://github.com/SanhedrinTech/bristol-ventures/issues/141)).
+`gateway/` — Poem + async-graphql HTTP front (GraphQL `/graphql/v2`, REST
+proxy to the core on `MOJO_URL`, messages, SSE, session WebSocket relay).
+See [framework choice](docs/rust-graphql-framework-choice.md).
 
 ```bash
 cargo run -p warp-gateway
