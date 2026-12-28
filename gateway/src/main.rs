@@ -1,12 +1,19 @@
 //! Warp gateway: Poem HTTP front (GraphQL + REST proxy). See `docs/rust-graphql-framework-choice.md`.
 
+mod auth;
+mod environments;
 mod graphql;
+mod overrides;
+mod proxy;
+mod schema_build;
 
-use poem::{get, handler, listener::TcpListener, middleware::Tracing, EndpointExt, Route, Server};
+use poem::listener::TcpListener;
+use poem::middleware::Tracing;
+use poem::{get, handler, EndpointExt, Route, Server};
+use reqwest::Client;
 
-// Wired in `graphql` module; mounted on `/graphql/v2` in a follow-up.
-#[expect(unused_imports)]
-use graphql::{GraphQL, GraphQLSubscription};
+use proxy::{ApiProxy, ProxyState};
+use schema_build::build_warp_schema;
 
 #[handler]
 fn health() -> &'static str {
@@ -15,8 +22,7 @@ fn health() -> &'static str {
 
 #[handler]
 fn ready() -> &'static str {
-    // GraphQL schema build lands in a follow-up (#141).
-    "warp-gateway scaffold"
+    "ok"
 }
 
 fn listen_addr() -> String {
@@ -30,14 +36,24 @@ async fn main() -> Result<(), std::io::Error> {
         .with_env_filter(tracing_subscriber::EnvFilter::from_default_env())
         .init();
 
+    let http = Client::new();
+    let mojo_url = std::env::var("MOJO_URL").unwrap_or_else(|_| "http://127.0.0.1:8081".into());
+    let token = std::env::var("WARP_SERVER_TOKEN").unwrap_or_default();
+    let overrides = overrides::OverrideContext::new(http.clone(), mojo_url.clone(), token);
+    let schema = build_warp_schema(overrides).expect("build GraphQL schema");
+    let proxy = ProxyState {
+        client: http,
+        mojo_url,
+    };
+
     let app = Route::new()
         .at("/health", get(health))
         .at("/ready", get(ready))
-        // TODO(#141): POST+WS `/graphql/v2` via async_graphql_poem, bearer auth, overrides.
-        // TODO(#141): REST proxy, SSE, messages, `/sessions/join/:run_id` relay.
+        .nest("/", graphql::mount(schema))
+        .at("/api/v1/*path", ApiProxy(proxy))
         .with(Tracing);
 
     let addr = listen_addr();
-    tracing::info!(%addr, "listening");
+    tracing::info!(%addr, "warp-gateway listening");
     Server::new(TcpListener::bind(addr)).run(app).await
 }
