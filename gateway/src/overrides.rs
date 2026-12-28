@@ -12,9 +12,12 @@ use indexmap::IndexMap;
 use reqwest::Client;
 use serde::Deserialize;
 
-use crate::environments;
+use crate::graphql_fixtures::{
+    self, EPOCH, object_metadata, object_permissions, space_owner, updated_cloud_objects,
+    user_output,
+};
 
-const EPOCH: &str = "1970-01-01T00:00:00Z";
+pub use graphql_fixtures::{get_cloud_environments, llm_choice};
 
 pub struct OverrideContext {
     pub http: Client,
@@ -43,6 +46,7 @@ pub async fn resolve_override(
         "RootQuery.listAIConversations" => Ok(Some(
             list_ai_conversations(ctx, conversation_ids_filter(resolver)).await?,
         )),
+        "RootQuery.getCloudEnvironments" => Ok(Some(graphql_fixtures::get_cloud_environments()?)),
         _ => {
             let _ = resolver;
             Ok(None)
@@ -105,108 +109,9 @@ fn runs_signature(runs: &[RunRow]) -> HashMap<String, RunSig> {
         .collect()
 }
 
-fn user_output() -> Result<Value, async_graphql::Error> {
-    let mut profile = IndexMap::new();
-    profile.insert(Name::new("uid"), Value::from("owner"));
-    profile.insert(Name::new("displayName"), Value::from("Owner"));
-    profile.insert(Name::new("needsSsoLink"), Value::from(false));
-
-    let choice = llm_choice();
-    let mut llms = IndexMap::new();
-    llms.insert(Name::new("defaultId"), Value::from("rwx-claude"));
-    llms.insert(Name::new("choices"), Value::List(vec![choice.clone()]));
-
-    let mut llm_block = IndexMap::new();
-    for key in [
-        "agentMode",
-        "planning",
-        "coding",
-        "cliAgent",
-        "computerUseAgent",
-    ] {
-        llm_block.insert(Name::new(key), Value::Object(llms.clone()));
-    }
-
-    let mut user = IndexMap::new();
-    user.insert(Name::new("profile"), Value::Object(profile));
-    user.insert(Name::new("llms"), Value::Object(llm_block));
-    user.insert(Name::new("isOnboarded"), Value::from(true));
-    user.insert(Name::new("isOnWorkDomain"), Value::from(false));
-    user.insert(Name::new("globalSkills"), Value::List(vec![]));
-    user.insert(Name::new("experiments"), Value::List(vec![]));
-
-    let mut out = IndexMap::new();
-    out.insert(Name::new("principalType"), Value::Enum(Name::new("USER")));
-    out.insert(Name::new("apiKeyOwnerType"), Value::Enum(Name::new("Team")));
-    out.insert(Name::new("user"), Value::Object(user));
-    Ok(Value::Object(out))
-}
-
-fn llm_choice() -> Value {
-    let mut meta = IndexMap::new();
-    meta.insert(Name::new("requestMultiplier"), Value::from(1));
-    meta.insert(Name::new("creditMultiplier"), Value::from(0.0));
-    let mut host = IndexMap::new();
-    host.insert(Name::new("enabled"), Value::from(true));
-    host.insert(Name::new("modelRoutingHost"), Value::Enum(Name::new("DIRECT_API")));
-    let mut window = IndexMap::new();
-    window.insert(Name::new("isConfigurable"), Value::from(false));
-    window.insert(Name::new("min"), Value::from(200_000i64));
-    window.insert(Name::new("max"), Value::from(200_000i64));
-    window.insert(Name::new("default"), Value::from(200_000i64));
-    let mut m = IndexMap::new();
-    m.insert(Name::new("id"), Value::from("rwx-claude"));
-    m.insert(Name::new("displayName"), Value::from("Claude (RWX)"));
-    m.insert(Name::new("baseModelName"), Value::from("claude"));
-    m.insert(Name::new("visionSupported"), Value::from(false));
-    m.insert(Name::new("provider"), Value::Enum(Name::new("ANTHROPIC")));
-    m.insert(Name::new("usageMetadata"), Value::Object(meta));
-    m.insert(
-        Name::new("hostConfigs"),
-        Value::List(vec![Value::Object(host)]),
-    );
-    m.insert(Name::new("contextWindow"), Value::Object(window));
-    Value::Object(m)
-}
-
 #[cfg(test)]
 pub(crate) fn updated_cloud_objects_for_test() -> Result<Value, async_graphql::Error> {
     updated_cloud_objects()
-}
-
-fn updated_cloud_objects() -> Result<Value, async_graphql::Error> {
-    let space = space_owner();
-    let mut objects = Vec::new();
-    for e in environments::environments() {
-        let model = serde_json::json!({
-            "name": e.name,
-            "github_repos": [{"owner": e.owner, "repo": e.repo}],
-            "source_repos": [{"code_forge": "GITHUB", "owner": e.owner, "repo": e.repo}],
-        });
-        let mut o = IndexMap::new();
-        o.insert(
-            Name::new("__typename"),
-            Value::from("GenericStringObject"),
-        );
-        o.insert(
-            Name::new("format"),
-            Value::Enum(Name::new("JsonCloudEnvironment")),
-        );
-        o.insert(Name::new("serializedModel"), Value::from(model.to_string()));
-        o.insert(Name::new("metadata"), Value::Object(object_metadata(&e.uid, &space)));
-        o.insert(Name::new("permissions"), Value::Object(object_permissions(&space)));
-        objects.push(Value::Object(o));
-    }
-    let mut ctx = IndexMap::new();
-    ctx.insert(Name::new("serverVersion"), Value::from("rwx"));
-    let mut out = IndexMap::new();
-    out.insert(
-        Name::new("__typename"),
-        Value::from("UpdatedCloudObjectsOutput"),
-    );
-    out.insert(Name::new("genericStringObjects"), Value::List(objects));
-    out.insert(Name::new("responseContext"), Value::Object(ctx));
-    Ok(Value::Object(out))
 }
 
 fn conversation_ids_filter(resolver: &ResolverContext<'_>) -> Option<HashSet<String>> {
@@ -294,32 +199,6 @@ fn ambient_task_updated(task_id: &str) -> Value {
     o.insert(Name::new("taskId"), Value::from(task_id));
     o.insert(Name::new("taskUpdatedTs"), Value::from(now));
     Value::Object(o)
-}
-
-fn space_owner() -> IndexMap<Name, Value> {
-    let mut s = IndexMap::new();
-    s.insert(Name::new("type"), Value::Enum(Name::new("User")));
-    s.insert(Name::new("uid"), Value::from("owner"));
-    s
-}
-
-fn object_metadata(uid: &str, space: &IndexMap<Name, Value>) -> IndexMap<Name, Value> {
-    let mut m = IndexMap::new();
-    m.insert(Name::new("uid"), Value::from(uid));
-    m.insert(Name::new("creatorUid"), Value::from("owner"));
-    m.insert(Name::new("isWelcomeObject"), Value::from(false));
-    m.insert(Name::new("metadataLastUpdatedTs"), Value::from(EPOCH));
-    m.insert(Name::new("revisionTs"), Value::from(EPOCH));
-    m.insert(Name::new("parent"), Value::Object(space.clone()));
-    m
-}
-
-fn object_permissions(space: &IndexMap<Name, Value>) -> IndexMap<Name, Value> {
-    let mut p = IndexMap::new();
-    p.insert(Name::new("guests"), Value::List(vec![]));
-    p.insert(Name::new("lastUpdatedTs"), Value::from(EPOCH));
-    p.insert(Name::new("space"), Value::Object(space.clone()));
-    p
 }
 
 #[derive(Debug, Deserialize)]

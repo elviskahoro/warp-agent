@@ -287,10 +287,29 @@ fn field_from_parent(ctx: &async_graphql::dynamic::ResolverContext<'_>, name: &s
     None
 }
 
+fn list_element_type(ty: &TypeRef) -> &TypeRef {
+    match ty {
+        TypeRef::List(inner) => inner.as_ref(),
+        TypeRef::NonNull(inner) => list_element_type(inner.as_ref()),
+        other => other,
+    }
+}
+
 fn as_field_value(ty: &TypeRef, value: Value, ctx: &DefaultContext) -> FieldValue<'static> {
-    match &value {
-        Value::Object(map) => object_field_value(ty, map.clone(), ctx),
-        _ => FieldValue::value(value),
+    match value {
+        Value::Object(map) => object_field_value(ty, map, ctx),
+        Value::List(items) => {
+            let elem_ty = list_element_type(ty);
+            let list: Vec<FieldValue<'static>> = items
+                .into_iter()
+                .map(|item| match item {
+                    Value::Object(map) => object_field_value(elem_ty, map, ctx),
+                    other => FieldValue::value(other),
+                })
+                .collect();
+            FieldValue::list(list)
+        }
+        other => FieldValue::value(other),
     }
 }
 
@@ -413,8 +432,17 @@ mod tests {
         build_warp_schema(overrides).expect("schema should build");
     }
 
+    async fn exec_query(schema: &Schema, query: &str) -> serde_json::Value {
+        let vars = serde_json::json!({"requestContext": {"clientContext": {}, "osContext": {}}});
+        let req =
+            async_graphql::Request::new(query).variables(async_graphql::Variables::from_json(vars));
+        let res = schema.execute(req).await;
+        let body = res.into_result().expect("no graphql errors");
+        serde_json::to_value(&body.data).expect("serialize")
+    }
+
     #[tokio::test]
-    async fn get_user_override_matches_gateway_test() {
+    async fn get_user_override_matches_client_query() {
         unsafe {
             std::env::set_var("WARP_SERVER_TOKEN", "t0ken");
         }
@@ -424,19 +452,39 @@ mod tests {
             "t0ken".into(),
         );
         let schema = build_warp_schema(overrides).expect("schema");
-        let q = r#"query GetUser($requestContext: RequestContext!) {
-          user(requestContext: $requestContext) {
-            ... on UserOutput { principalType user { profile { uid } llms { agentMode { defaultId } } } }
-          }
-        }"#;
-        let vars = serde_json::json!({"requestContext": {"clientContext": {}, "osContext": {}}});
-        let req = async_graphql::Request::new(q).variables(async_graphql::Variables::from_json(vars));
-        let res = schema.execute(req).await;
-        let body = res.into_result().expect("no errors");
-        let json = serde_json::to_value(&body.data).expect("serialize");
-        let user = json["user"].clone();
+        let data = exec_query(&schema, crate::graphql_queries::GET_USER_CLIENT).await;
+        let user = &data["user"];
         assert_eq!(user["principalType"], "USER");
         assert_eq!(user["user"]["profile"]["uid"], "owner");
         assert_eq!(user["user"]["llms"]["agentMode"]["defaultId"], "rwx-claude");
+        assert_eq!(user["user"]["aiCreditAvailability"]["available"], true);
+        assert!(user["user"]["workspaces"].as_array().unwrap().len() >= 1);
+    }
+
+    #[tokio::test]
+    async fn get_workspaces_metadata_query_succeeds() {
+        let overrides = OverrideContext::new(Client::new(), "http://127.0.0.1:8081".into(), String::new());
+        let schema = build_warp_schema(overrides).expect("schema");
+        let _ = exec_query(&schema, crate::graphql_queries::GET_WORKSPACES_METADATA).await;
+    }
+
+    #[tokio::test]
+    async fn get_cloud_environments_override() {
+        unsafe {
+            std::env::set_var("WARP_ENVIRONMENTS", "web=o/web");
+        }
+        assert_eq!(crate::environments::environments()[0].name, "web");
+        let overrides = OverrideContext::new(Client::new(), "http://127.0.0.1:8081".into(), String::new());
+        let schema = build_warp_schema(overrides).expect("schema");
+        let q = r#"query { getCloudEnvironments(requestContext: { clientContext: {}, osContext: {} }) { __typename ... on GetCloudEnvironmentsOutput { cloudEnvironments { uid config { name } } } } }"#;
+        let vars = serde_json::json!({});
+        let req = async_graphql::Request::new(q).variables(async_graphql::Variables::from_json(vars));
+        let res = schema.execute(req).await;
+        let data = serde_json::to_value(&res.into_result().expect("no errors").data).expect("json");
+        let envs = data["getCloudEnvironments"]["cloudEnvironments"]
+            .as_array()
+            .expect("envs");
+        assert_eq!(envs[0]["uid"], crate::environments::environments()[0].uid);
+        assert_eq!(envs[0]["config"]["name"], "web");
     }
 }

@@ -5,6 +5,8 @@ pub mod auth;
 pub mod environments;
 pub mod events;
 pub mod graphql;
+pub mod graphql_fixtures;
+pub mod graphql_queries;
 pub mod messages;
 pub mod overrides;
 pub mod proxy;
