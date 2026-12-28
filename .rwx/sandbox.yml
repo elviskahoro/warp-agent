@@ -1,0 +1,50 @@
+# RWX sandbox for the warp-agent monorepo (Blaze needs Landlock; Conductor microVMs often lack it).
+#
+#   export RWX_ACCESS_TOKEN="${RWX_ACCESS_TOKEN_ELVISKAHORO}"
+#   rwx sandbox push
+#   rwx sandbox exec -- bash -lc 'cd "$RWX_WORKSPACE_DIR/warp" && blaze check crates/fuzzy_match'
+#
+# Prefer ./script/blaze from the repo root — it pushes and execs here when Landlock is unavailable.
+on:
+  cli:
+    init:
+      commit-sha: ${{ event.git.sha }}
+
+base:
+  image: ubuntu:26.04
+  config: rwx/base 1.2.4
+
+tasks:
+  - key: code
+    call: git/clone 2.5.0
+    with:
+      preserve-git-dir: true
+      repository: https://github.com/elviskahoro/warp-agent.git
+      ref: ${{ init.commit-sha }}
+      github-token: ${{ github.token }}
+
+  - key: build-tools
+    use: code
+    run: |
+      sudo apt-get update -qq
+      sudo apt-get install -y -qq \
+        build-essential pkg-config libssl-dev clang cmake curl git python3
+
+  - key: rust
+    use: build-tools
+    run: |
+      curl -fsSL https://sh.rustup.rs | sh -s -- -y --default-toolchain stable
+      echo "$HOME/.cargo/bin:$PATH" > "$RWX_ENV/PATH"
+
+  - key: blaze
+    use: rust
+    run: |
+      ./script/install_blaze
+      blaze --version
+      echo "$BLAZE_BIN_DIR:$HOME/.cargo/bin:$PATH" > "$RWX_ENV/PATH"
+
+  - key: sandbox
+    use: blaze
+    runner:
+      cpus: 8
+    run: rwx-sandbox

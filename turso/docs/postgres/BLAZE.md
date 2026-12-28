@@ -4,7 +4,8 @@ Agents: the Conductor-vs-Blaze rules and fork workflow are summarized in the rep
 [`AGENTS.md`](../../AGENTS.md) (section *Fork, Conductor, Blaze, and DBOS*). This file is the longer
 how-to for humans and for Blaze on capable hosts.
 
-Blaze is an alternative Rust toolchain (install: `curl -fsSL https://ix.dev/blaze | sh`). It
+Blaze is an alternative Rust toolchain. In the **warp-agent** monorepo use `../../script/install_blaze`
+(vendored under `vendors/blaze/`); elsewhere: `curl -fsSL https://ix.dev/blaze | sh`. It
 builds this workspace without rustup and incrementally recompiles edited functions. On Linux it
 needs user namespaces or Landlock for sandboxed build scripts; Conductor/Vercel microVMs often
 lack that—use **RWX** (`.rwx/sandbox.yml`) or a normal Linux laptop/CI VM instead.

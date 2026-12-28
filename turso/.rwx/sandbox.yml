@@ -1,7 +1,8 @@
-# RWX sandbox for Blaze builds + DBOS probe (Landlock not available on Vercel microVM).
+# Standalone elviskahoro/turso checkout only (init commit-sha must exist on that remote).
+# From the warp-agent monorepo use repo-root ./script/blaze-tursopg or ../.rwx/sandbox.yml.
 #   export RWX_ACCESS_TOKEN="${RWX_ACCESS_TOKEN_ELVISKAHORO}"
 #   rwx sandbox push
-#   rwx sandbox exec -- bash -lc 'cd "$RWX_WORKSPACE" && ./scripts/blaze-tursopg.sh'
+#   rwx sandbox exec -- bash -lc 'cd "$RWX_WORKSPACE_DIR" && ./scripts/blaze-tursopg.sh'
 on:
   cli:
     init:

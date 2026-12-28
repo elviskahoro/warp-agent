@@ -37,3 +37,5 @@ and `../dbos-rust` by path.
 ```bash
 cargo run -p warp-gateway
 ```
+
+Blaze dev loop (Conductor → RWX when Landlock is missing): see [`AGENTS.md`](AGENTS.md).

@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+# Run a command inside the warp-agent RWX sandbox (see .rwx/sandbox.yml).
+#
+# Usage (from repo root):
+#   ./script/blaze_rwx_exec [--workdir DIR] -- COMMAND...
+# Default workdir is warp (relative to $RWX_WORKSPACE_DIR).
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
+WORKDIR="warp"
+
+if [[ "${1:-}" == "--workdir" ]]; then
+  WORKDIR="$2"
+  shift 2
+fi
+
+if [[ "${1:-}" == "--" ]]; then
+  shift
+fi
+
+if [[ $# -lt 1 ]]; then
+  echo "usage: $0 [--workdir DIR] -- COMMAND..." >&2
+  exit 2
+fi
+
+if [[ -z "${RWX_ACCESS_TOKEN:-}" ]]; then
+  if [[ -n "${RWX_ACCESS_TOKEN_ELVISKAHORO:-}" ]]; then
+    export RWX_ACCESS_TOKEN="$RWX_ACCESS_TOKEN_ELVISKAHORO"
+  else
+    echo "Set RWX_ACCESS_TOKEN (or RWX_ACCESS_TOKEN_ELVISKAHORO in Conductor cloud env)." >&2
+    exit 1
+  fi
+fi
+
+cd "$REPO_ROOT"
+SANDBOX_CONFIG="$REPO_ROOT/.rwx/sandbox.yml"
+if ! rwx sandbox push 2>/dev/null; then
+  rwx sandbox start --wait "$SANDBOX_CONFIG"
+  rwx sandbox push
+fi
+
+inner="$(printf '%q ' "$@")"
+rwx sandbox exec -- bash -lc \
+  "set -euo pipefail; cd \"\$RWX_WORKSPACE_DIR\"; source ./script/install_blaze; export PATH=\"\$BLAZE_BIN_DIR:\$HOME/.cargo/bin:\$PATH\"; cd \"$WORKDIR\" && $inner"

@@ -8,19 +8,30 @@
 # answers check/build/run/test from Cargo.toml without cargo/rustc. It uses
 # its own pinned toolchain, ignoring rust-toolchain.toml.
 #
+# On Conductor / Vercel microVMs without Landlock, commands run in the RWX
+# sandbox (.rwx/sandbox.yml) via script/blaze_rwx_exec — same CLI surface.
+#
 # Scope: dev loop only. NOT a cargo replacement for:
 #   - bundle/release builds (script/macos|linux|windows/bundle need a real
 #     native binary for codesigning; blaze's default build is a JIT
 #     executable, AOT is --aot-experimental)
 #   - feature-selected builds (blaze has no --features flag)
 #   - presubmit lint/format/tests (clippy, cargo fmt, nextest stay cargo)
-#
-# Warp's unsafe code needs --allow-unsafe on check/build/run.
 
-set -e
+set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 cd "$SCRIPT_DIR/../warp"
 
 source "$SCRIPT_DIR/install_blaze"
 
-exec blaze "$@"
+case "${1:-}" in
+  --version | --help | -h | '')
+    exec blaze "$@"
+    ;;
+esac
+
+if "$SCRIPT_DIR/blaze_landlock_available"; then
+  exec blaze "$@"
+fi
+
+exec "$SCRIPT_DIR/blaze_rwx_exec" -- blaze "$@"

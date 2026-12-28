@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# Download Blaze release archives into vendors/blaze/archives/ (see VENDORED.md).
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+VENDOR="$SCRIPT_DIR/../vendors/blaze"
+VERSION="$(tr -d '[:space:]' <"$VENDOR/VERSION")"
+ARCHIVES="$VENDOR/archives"
+BASE="https://github.com/indexable-inc/blaze/releases/download/v${VERSION}"
+
+mkdir -p "$ARCHIVES"
+
+for triplet in x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu aarch64-apple-darwin; do
+  name="blaze-v${VERSION}-${triplet}.tar.gz"
+  dest="$ARCHIVES/$name"
+  echo "→ $name"
+  curl -fsSL "$BASE/$name" -o "$dest"
+done
+
+if command -v sha256sum >/dev/null; then
+  (cd "$ARCHIVES" && sha256sum blaze-v"${VERSION}"-*.tar.gz) >"$VENDOR/SHA256SUMS"
+  echo "Updated $VENDOR/SHA256SUMS"
+fi

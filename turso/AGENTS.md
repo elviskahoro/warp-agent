@@ -36,7 +36,7 @@ It is **not** a subdirectory of this repository.
 |------|--------|
 | Human-oriented Blaze guide | `docs/postgres/BLAZE.md` |
 | Build `tursopg` with Blaze | `./scripts/blaze-tursopg.sh` (needs a Landlock-capable host) |
-| Remote Blaze when Conductor cannot | `.rwx/sandbox.yml` + `rwx sandbox push` / `rwx sandbox exec` |
+| Remote Blaze when Conductor cannot | warp-agent: `./script/blaze-tursopg` (repo-root `.rwx/sandbox.yml`) |
 
 Shared interactive shell code for `tursodb` and `tursopg` lives in the **`turso_shell`** crate
 (`cli/shell/`). Do **not** reintroduce `#[path = "../../cli/..."]` in `postgres/cli`; Blaze cannot

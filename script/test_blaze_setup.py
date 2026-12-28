@@ -36,14 +36,35 @@ def main() -> int:
         check(os.path.isfile(os.path.join(vendored, rel)), f"missing vendored file {rel}")
     # The case-colliding upstream dirs must be merged: both YAMLs present.
     macos_specs = os.path.join(vendored, "specs", "macos")
+    if not os.path.isdir(macos_specs):
+        # Linux checkout keeps upstream macOS/; mac merges both spellings.
+        macos_specs = os.path.join(vendored, "specs", "macOS")
     for name in ("mac_mouse_acceleration.yaml", "spotlight-indexing.yaml"):
         check(os.path.isfile(os.path.join(macos_specs, name)), f"missing specs/macos/{name}")
 
-    for script in ("script/blaze", "script/install_blaze"):
+    for script in (
+        "script/blaze",
+        "script/install_blaze",
+        "script/blaze_landlock_available",
+        "script/blaze_rwx_exec",
+        "script/blaze-tursopg",
+    ):
+        path = os.path.join(ROOT, script)
+        check(os.path.isfile(path) and os.access(path, os.X_OK), f"{script} must exist and be executable")
+    check(os.path.isfile(os.path.join(ROOT, ".rwx", "sandbox.yml")), "missing .rwx/sandbox.yml")
+
+    blaze_vendor = os.path.join(ROOT, "vendors", "blaze")
+    check(os.path.isfile(os.path.join(blaze_vendor, "VENDORED.md")), "missing vendors/blaze/VENDORED.md")
+    version = open(os.path.join(blaze_vendor, "VERSION")).read().strip()
+    linux_archive = os.path.join(
+        blaze_vendor, "archives", f"blaze-v{version}-x86_64-unknown-linux-gnu.tar.gz"
+    )
+    check(os.path.isfile(linux_archive), f"missing {linux_archive}")
+    for script in ("script/vendor_blaze",):
         path = os.path.join(ROOT, script)
         check(os.path.isfile(path) and os.access(path, os.X_OK), f"{script} must exist and be executable")
 
-    # Wrapper resolves blaze (installing to ~/.blaze/bin if needed) and answers --version.
+    # Wrapper resolves vendored blaze and answers --version.
     out = subprocess.run(
         ["./script/blaze", "--version"], cwd=ROOT, capture_output=True, text=True, timeout=300
     )
