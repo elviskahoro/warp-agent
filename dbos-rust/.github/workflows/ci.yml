@@ -1,0 +1,286 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+  # Fail on warnings everywhere, not only where a lint flag is passed.
+  RUSTFLAGS: -D warnings
+  # Line tables only: backtraces keep their files and lines, and the build drops the rest of the
+  # debug info, which nothing in CI reads. Linking the test binaries is most of a test job's
+  # build, and this takes about a third off a rebuild of the workspace and more than half off the
+  # target directory the cache restores. Set here rather than in `Cargo.toml`, so a local build
+  # keeps full debug info for a debugger.
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  # Superseded pull-request runs are cancelled, but pushes to main always finish. A run that
+  # never completes leaves no record of which commit broke something, and on main that is the
+  # record you actually want when a merge turns the suite red.
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+# Runners are pinned to `ubuntu-24.04` rather than `ubuntu-latest`, which GitHub is moving to
+# Ubuntu 26.04 (actions/runner-images#14748) and warns about on every job until it has. The suite
+# starts its databases in Docker and pulls their images on every run, and 26.04's Docker 29
+# defaults to the containerd image store, which users of the new image report leaving images
+# incomplete after a pull. Move to `ubuntu-26.04` deliberately, with a green run, when that is
+# settled; `release.yml` pins the same way.
+#
+# Third-party actions are pinned by tag here for readability. Pin them by commit SHA
+# before this repository goes public.
+jobs:
+  lint:
+    name: Format and lint
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo fmt --all --check
+      - run: cargo clippy --all-targets --all-features
+
+  deny:
+    name: Licenses and advisories
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: EmbarkStudios/cargo-deny-action@v2
+        with:
+          command: check
+
+  msrv:
+    name: Minimum supported Rust version
+    runs-on: ubuntu-24.04
+    # Keep in step with `rust-version` in the workspace manifest: latest stable minus two.
+    # This job is the only thing that makes that number true.
+    env:
+      # Overrides rust-toolchain.toml, which tracks stable on purpose.
+      RUSTUP_TOOLCHAIN: "1.97"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.97"
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo check --all-targets --all-features
+
+  docs:
+    name: Documentation
+    runs-on: ubuntu-24.04
+    # Catches broken intra-doc links, which are how documentation goes stale without anyone
+    # noticing: a renamed type leaves every `[`OldName`]` reference pointing at nothing, and
+    # nothing else in the build complains.
+    env:
+      RUSTDOCFLAGS: -D warnings
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo doc --no-deps --all-features
+
+  docs-rs:
+    name: Documentation as docs.rs builds it
+    runs-on: ubuntu-24.04
+    # On nightly, as docs.rs is, because the feature badges need it. A dated one, so that a new
+    # nightly lint can't fail an unrelated pull request. The Release workflow repeats this build on
+    # the latest nightly, which is what docs.rs uses, before it publishes. Bump the date when you
+    # like; nothing depends on it being recent. Keep the features in step with
+    # `[package.metadata.docs.rs]` in `crates/dbos/Cargo.toml`.
+    env:
+      RUSTDOCFLAGS: --cfg docsrs -D warnings
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: nightly-2026-11-05
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo +nightly-2026-11-05 doc --no-deps -p dbos -p dbos-macros --all-features
+
+  core-only:
+    name: Core-only build
+    runs-on: ubuntu-24.04
+    # The library must compile with the engine feature off. This is the boundary between
+    # the system database / Conductor layers and everything built on top of them, and a
+    # compile failure here is the only thing that catches a stray dependency across it.
+    #
+    # `-p dbos` because the check is about one crate: run over the workspace, any member
+    # asking for `dbos`'s defaults would unify `engine` back on and the gate would pass
+    # whatever happened. `dbos-test-support` declines them for the same reason.
+    #
+    # A runtime is named because the crate needs one whatever else is off; the runtime is not
+    # part of the engine, so naming it leaves the boundary being checked where it was.
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo check -p dbos --no-default-features --features runtime-tokio
+
+  runtimes:
+    name: Builds on ${{ matrix.runtime }}
+    runs-on: ubuntu-24.04
+    # The non-tokio runtimes, each alone, with and without the engine. Alone is the point: tokio
+    # leaves the build with `tokio/time`, so a `tokio::time` call that bypassed `crate::rt` fails to
+    # compile here, where everywhere else it would compile and only panic at run time on another
+    # runtime. Not `--all-targets`, whose dev-dependencies would put `tokio/time` back.
+    strategy:
+      fail-fast: false
+      matrix:
+        runtime: [smol, async-global-executor]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo check -p dbos --no-default-features --features engine,macros,runtime-${{ matrix.runtime }}
+      - run: cargo check -p dbos --no-default-features --features runtime-${{ matrix.runtime }}
+
+  test-runtimes:
+    name: Test on ${{ matrix.runtime }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    # A subset of the suite, against Postgres only, on each non-tokio runtime. What varies by
+    # runtime is spawning, timers and the task handles built over them, so the subset is the
+    # binaries that lean on those: the lifecycle and shutdown, recovery, the dequeue loop and the
+    # scheduler, timeouts and durable sleep, and the notification paths. The rest of the suite
+    # exercises the database far more than the runtime, and runs on tokio in `test`.
+    #
+    # Each of these binaries' tests uses `#[dbos_test_support::test]`, which runs it where
+    # `DBOS_TEST_RUNTIME` says and fails if the build would put it anywhere else. Adding a binary
+    # here means moving its tests to that attribute, its spawns and timers to `dbos::__rt`, and
+    # adding the `#![deny]` of clippy's disallowed lints the others carry.
+    strategy:
+      fail-fast: false
+      matrix:
+        runtime: [smol, async-global-executor]
+    env:
+      # smol's global executor runs one thread unless told otherwise, which would leave this leg
+      # testing far less concurrency than async-global-executor's, at a thread per CPU. Four is
+      # what a GitHub runner has. async-global-executor ignores it.
+      SMOL_THREADS: 4
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      # The runtime layer's own tests, which run each scenario off tokio too. The `test` job runs
+      # them with `--all-features`, where the fallback is async-global-executor and smol's
+      # backend is not even compiled, so this is the only place smol's is tested directly.
+      - name: Test the runtime layer
+        run: 'cargo test -p dbos --features runtime-${{ matrix.runtime }} --lib -- rt::'
+      - name: Test
+        env:
+          DBOS_TEST_RUNTIME: ${{ matrix.runtime }}
+        run: >-
+          cargo test -p dbos --features runtime-${{ matrix.runtime }} --no-fail-fast
+          --test clock
+          --test events
+          --test external_storage
+          --test handles
+          --test lifecycle
+          --test messages
+          --test queues
+          --test recovery
+          --test schedules
+          --test shutdown
+          --test sleep
+          --test suspend
+          --test timeouts
+          --test workflows
+      - name: No containers left behind
+        run: |
+          filter='label=dev.dbos.test-harness=true'
+          remaining=$(docker ps -aq --filter "$filter" | wc -l)
+          if [ "$remaining" -ne 0 ]; then
+            echo "::error::$remaining test container(s) left behind by the suite"
+            docker ps -a --filter "$filter"
+            exit 1
+          fi
+
+  test:
+    name: Test (${{ matrix.leg }})
+    runs-on: ubuntu-24.04
+    # Every leg runs in well under ten minutes, so this is a hang guard rather than a budget.
+    # Without it a single stuck test burns GitHub's six-hour default before saying anything:
+    # `with_retry` has no attempt limit by design, so any error it classes as transient or
+    # connection-related retries forever, and a test that trips one waits out the job.
+    timeout-minutes: 25
+    # Both v1 backends are required, not advisory. The Cockroach leg has already caught
+    # two integer-width divergences that no amount of reading the SQL would have surfaced.
+    #
+    # On CockroachDB the `migrations` binary runs as a leg of its own. Every one of its tests
+    # applies the whole migration corpus, which CockroachDB prices as online schema changes, so
+    # there it takes a third of the suite's time where on Postgres it takes seconds; `cargo test`
+    # runs binaries one after another, so alongside the rest it adds all of that to the leg. On
+    # its own leg it runs while the rest do. Every other test target, the doctests included, runs
+    # on the `cockroach` leg, found from the manifest so a new test file needs no edit here.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - leg: postgres
+            cockroach: "false"
+            tests: all
+          - leg: cockroach
+            cockroach: "true"
+            tests: all-but-migrations
+          - leg: cockroach-migrations
+            cockroach: "true"
+            tests: migrations
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Test
+        env:
+          DBOS_TEST_USE_COCKROACH_DB: ${{ matrix.cockroach }}
+          DBOS_TEST_TIMINGS: ${{ github.workspace }}/harness-timings.jsonl
+          RUNNER_TEST_LOG: ${{ github.workspace }}/test-output.log
+          TESTS: ${{ matrix.tests }}
+        # The selection, and why it runs the way it does, is in the script, which nightly.yml shares.
+        run: .github/scripts/test.sh
+      - name: Upload the ${{ matrix.leg }} test run
+        uses: actions/upload-artifact@v7
+        # Both raw files, kept as data rather than rendered into the job summary. Neither is
+        # much use inside the run itself: what they answer is asked afterwards, and usually of
+        # more than one run at a time.
+        #
+        # `test-output.log` is cargo's own output — a failure whose panic needs the lines around
+        # it is answered from here rather than by re-running the suite, and unlike the log in the
+        # web UI it can be downloaded, grepped, and diffed against last week's.
+        #
+        # `harness-timings.jsonl` is what the suite spent before running anything, per test
+        # binary, written by the harness itself because it is the only thing that can see it.
+        # The costs split two ways and want opposite fixes: starting a server and migrating its
+        # baseline are paid once per binary however many tests it holds, while building and
+        # resetting databases scale with the tests. Reading that split off total suite time is
+        # guesswork, and guessing it wrong is how an afternoon goes into the wrong half.
+        #
+        # `always()`, because a red run is the one worth keeping — a suite that failed slowly
+        # and one that failed fast are different problems.
+        if: always()
+        with:
+          name: test-run-${{ matrix.leg }}
+          path: |
+            ${{ github.workspace }}/test-output.log
+            ${{ github.workspace }}/harness-timings.jsonl
+          if-no-files-found: warn
+
+      - name: No containers left behind
+        # The harness shares one container by reference count and removes it when the last
+        # test drops it. A leak here is silent locally and would accumulate a container per
+        # CI run, so it is asserted rather than assumed. The label is applied by the
+        # harness itself — testcontainers-rs stamps `org.testcontainers.managed-by` but
+        # nothing that identifies these containers as ours.
+        run: |
+          filter='label=dev.dbos.test-harness=true'
+          remaining=$(docker ps -aq --filter "$filter" | wc -l)
+          if [ "$remaining" -ne 0 ]; then
+            echo "::error::$remaining test container(s) left behind by the suite"
+            docker ps -a --filter "$filter"
+            exit 1
+          fi
