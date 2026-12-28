@@ -24,7 +24,15 @@ cargo test -p warp-gateway
 
 Same as the old mojo-warp-server + Strawberry gateway: `WARP_SERVER_TOKEN`, `WARP_DATA_DIR`, `WARP_RWX_*`, `WARP_PUBLIC_URL`, `WARP_WS_PORT`, `CORE_URL` (gateway → core).
 
-## Not yet in core
+## GraphQL (warp-gateway)
+
+Root overrides (real data, not SDL stubs): `user`, `updatedCloudObjects`, `listAIConversations`, `getCloudEnvironments`, subscription `warpDriveUpdates`.
+
+Embedded `user` includes workspaces, billing, credits, harnesses, and full LLM picker shapes for client startup queries (`graphql_queries.rs` tests the full `GetUser` document).
+
+List-valued override fields use proper object parents (see `schema_build::as_field_value`).
+
+## Not yet
 
 - DBOS-durable run workflows (runs are file-backed like Mojo slice 1)
-- Full GraphQL resolver parity with Go warp-server
+- Remaining RootQuery/Mutation fields (default stub resolvers)
