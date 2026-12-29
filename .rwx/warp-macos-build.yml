@@ -1,0 +1,58 @@
+# Build Warp OSS macOS .app on RWX macOS runners.
+#
+# Use task `macos: { version, cpu?, memory? }` — not `base: os: macos`.
+# `version` is the major macOS release (e.g. "26" for Tahoe).
+#
+# Smoke:
+#   export RWX_ACCESS_TOKEN=...
+#   ./script/build_warp_macos_rwx.sh
+#
+on:
+  cli:
+    init:
+      commit-sha: ${{ event.git.sha }}
+      macos-version: "26"
+      features: fast_dev
+      channel: oss
+
+base:
+  image: ubuntu:26.04
+  config: rwx/base 1.2.4
+
+tasks:
+  - key: build-warp-oss
+    macos:
+      version: "26"
+      cpu: 8
+      memory: 32gb
+    timeout: 120m
+    run: |
+      set -euo pipefail
+      REF='${{ init.commit-sha }}'
+      REPO="https://github.com/elviskahoro/warp-agent.git"
+      if [ -n "${GITHUB_TOKEN:-}" ]; then
+        REPO="https://x-access-token:${GITHUB_TOKEN}@github.com/elviskahoro/warp-agent.git"
+      fi
+      git clone --depth 1 "$REPO" "$RWX_WORKSPACE_DIR/src"
+      cd "$RWX_WORKSPACE_DIR/src"
+      if [ -n "$REF" ] && [ "$REF" != 'null' ]; then
+        git fetch --depth 1 origin "$REF"
+        git checkout FETCH_HEAD
+      fi
+      cd warp
+      export PATH="$HOME/.cargo/bin:$PATH"
+      if ! command -v rustc >/dev/null; then
+        curl -fsSL https://sh.rustup.rs | sh -s -- -y --default-toolchain stable
+        export PATH="$HOME/.cargo/bin:$PATH"
+      fi
+      rustc -V
+      xcode-select -p
+      xcodebuild -version
+      export WARP_EMBEDDED=1
+      export SERVER_ROOT_URL=http://127.0.0.1:8080
+      export WS_SERVER_URL=ws://127.0.0.1:8080/graphql/v2
+      ./script/run --features '${{ init.features }}' --dont-open
+      APP="$(ls -d target/debug/bundle/osx/Warp*.app 2>/dev/null | head -1)"
+      test -d "$APP"
+      echo "Bundled: $APP"
+      tar -czf "$RWX_WORKSPACE_DIR/warp-oss-macos.tar.gz" -C "$(dirname "$APP")" "$(basename "$APP")"
