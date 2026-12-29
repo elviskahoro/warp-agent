@@ -8,7 +8,9 @@ curl -LsSf https://astral.sh/uv/install.sh | sh
 # Install Dagger CLI 0.21.8 to match ci/uv.lock (see .rwx/dbos-upstream-sync.yml)
 export DISPATCH_RUN=0
 uv sync --directory ci
-uv run --directory ci dagger run python ci/main.py dbos-upstream-sync
+uv sync --directory ci
+export PATH="$(pwd)/ci/.venv/bin:$PATH"
+dagger run python ci/main.py dbos-upstream-sync
 ```
 
 Run from the repo root so `dag.host().file(...)` paths resolve.

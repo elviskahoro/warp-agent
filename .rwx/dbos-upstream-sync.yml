@@ -49,4 +49,6 @@ tasks:
       set -euo pipefail
       cd "$RWX_WORKSPACE_DIR"
       uv sync --directory ci
-      uv run --directory ci dagger run python ci/main.py dbos-upstream-sync
+      # Run from repo root so ci/main.py and dag.host().file(...) paths match oss-hq.
+      export PATH="$RWX_WORKSPACE_DIR/ci/.venv/bin:$PATH"
+      dagger run python ci/main.py dbos-upstream-sync
