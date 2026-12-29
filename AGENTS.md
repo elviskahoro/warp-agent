@@ -70,6 +70,8 @@ Optional repo variables: **`WARP_CI_LINUX_RUNNER`** (default `depot-ubuntu-24.04
 
 **Docs:** [`docs/dagger-depot.md`](docs/dagger-depot.md), [`docs/dagger-macos-build.md`](docs/dagger-macos-build.md).
 
+Skill for agents: **`depot-download-warp-dmg`** (`.agents/skills/depot-download-warp-dmg/SKILL.md`) — Depot CI status, artifact download (ZIP → unzip → `warp.dmg`), GHA vs Depot pitfalls.
+
 **Dagger module:** `warp-macos` (`dagger.toml`) — `dagger check` / `dagger check --warp-macos` runs `workspaceLayout` on Linux; the Xcode bundle is **macOS-only** via `build_warp_macos_host.sh` → `.context/out/warp.dmg`.
 
 **Agents / developers:**
@@ -77,8 +79,8 @@ Optional repo variables: **`WARP_CI_LINUX_RUNNER`** (default `depot-ubuntu-24.04
 ```bash
 brew install depot/tap/depot && depot login   # once; GitHub Code Access app on elviskahoro/warp-agent
 depot ci run --workflow .depot/workflows/warp-dagger-depot.yml --follow
-depot ci artifacts list <run-id> -o json      # download warp-dmg after success
-gh run download -R elviskahoro/warp-agent <run-id> -n warp-dmg   # GitHub Actions artifact
+depot ci artifacts list <run-id>                # then artifacts download <id> (artifact is a ZIP — see skill)
+gh run download -R elviskahoro/warp-agent <run-id> -n warp-dmg   # GitHub Actions artifact (also zipped)
 ```
 
 Refresh Depot copy: `cp .github/workflows/warp-dagger-depot.yml .depot/workflows/` or `depot ci migrate workflows`. Legacy dmg-only fallback: **`warp-macos-preview`** (`workflow_dispatch`, `macos-latest`).

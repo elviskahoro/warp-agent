@@ -39,17 +39,23 @@ Personal GitHub accounts cannot use Depot’s GHA runner labels on github.com; u
 
 ## Download `warp.dmg`
 
-**GitHub Actions:**
+Artifacts are **`upload-artifact` ZIPs** (contains `warp.dmg`). Do not `open` the download directly as a `.dmg` — unzip first. Full flow for agents: **`.agents/skills/depot-download-warp-dmg/SKILL.md`**.
+
+**Depot CI (canonical for this repo):**
+
+```bash
+depot ci workflow list --repo elviskahoro/warp-agent --status finished -n 5 --output json
+depot ci artifacts list <run-id>
+depot ci artifacts download <artifact-id> --output-file warp-dmg.zip
+unzip -o warp-dmg.zip && open warp.dmg
+```
+
+**GitHub Actions** (may stay queued on personal accounts; prefer Depot CI):
 
 ```bash
 gh run list -R elviskahoro/warp-agent --workflow=warp-dagger-depot.yml
 gh run download -R elviskahoro/warp-agent <run-id> -n warp-dmg
-```
-
-**Depot CI:**
-
-```bash
-depot ci artifacts list <run-id> -o json
+unzip -o warp.dmg.zip && open warp.dmg   # gh also delivers a zip; name may vary
 ```
 
 ## Legacy workflows
