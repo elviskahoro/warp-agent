@@ -1,6 +1,8 @@
 # warp-agent
 
-Private, fully embedded Warp agent stack: three forks as git subtrees in
+**Canonical repository:** [github.com/elviskahoro/warp-agent](https://github.com/elviskahoro/warp-agent)
+
+Fully embedded Warp agent stack: three forks as git subtrees in
 one repo, so the whole thing builds offline with path dependencies and
 no external services except LLM API calls.
 

@@ -1,6 +1,8 @@
 # warp-agent
 
-Private embedded stack: `warp/` + `turso/` + `dbos-rust/` subtrees (see `README.md`).
+**Canonical repository:** [elviskahoro/warp-agent](https://github.com/elviskahoro/warp-agent)
+
+Embedded stack: `warp/` + `turso/` + `dbos-rust/` subtrees (see `README.md`).
 
 ## DBOS × Turso (embedded)
 

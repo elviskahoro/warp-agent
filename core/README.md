@@ -7,7 +7,7 @@ Own backend for the Warp fork: `/api/v1/agent/*`, `harness-support/*`, and live 
 ```bash
 export WARP_SERVER_TOKEN=your-token
 export WARP_DATA_DIR=/tmp/warp-runs   # optional persistence
-export WARP_RWX_REPO=https://github.com/org/repo.git  # for real dispatch
+export WARP_RWX_REPO=https://github.com/elviskahoro/warp-agent.git  # for real dispatch
 export WARP_PUBLIC_URL=https://your-server.example
 
 CORE_PORT=8081 WARP_WS_PORT=8082 cargo run -p warp-core

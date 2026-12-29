@@ -53,7 +53,7 @@ def web():
             "remote",
             "add",
             "origin",
-            env.get("WARP_DISPATCH_REPO", "https://github.com/SanhedrinTech/bristol-ventures.git"),
+            env.get("WARP_DISPATCH_REPO", "https://github.com/elviskahoro/warp-agent.git"),
         ],
         cwd="/work",
         check=False,

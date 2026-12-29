@@ -1,5 +1,7 @@
 # Agent dispatch: Dagger flow (local + RWX)
 
+Monorepo: [elviskahoro/warp-agent](https://github.com/elviskahoro/warp-agent) (RWX clones via `.rwx/agent-run.yml` / `.rwx/sandbox.yml`).
+
 All agent runs share one Dagger pipeline in `warp-dispatch-flow/`:
 
 - `run_dagger_flow` — container, optional git clone, harness-support callbacks, prompt execution stub
