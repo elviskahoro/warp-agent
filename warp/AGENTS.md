@@ -11,7 +11,7 @@ This file provides guidance when working with code in this repository.
 
 ### Running with local / embedded warp-server
 
-From the **warp-agent** repo (sibling `warp/` subtree):
+From the **warp-agent** monorepo ([elviskahoro/warp-agent](https://github.com/elviskahoro/warp-agent), `warp/` subtree):
 
 ```bash
 # Terminal 1 — embedded tursopg + DBOS + GraphQL + agent API
