@@ -24,10 +24,6 @@ jobs:
           xcodebuild -version | head -2
       - name: Install build deps (Homebrew)
         run: brew install create-dmg protobuf
-      - uses: actions/setup-go@v5
-        with:
-          go-version: stable
-          cache: false
       - name: Build warp.dmg
         env:
           WARP_SKIP_COMMON_SKILLS_INSTALL: "1"
