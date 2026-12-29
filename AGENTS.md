@@ -44,3 +44,7 @@ Refresh with `npx skills@1.5.6 update -p -y` (or `npx skills@1.5.6 add rwx-cloud
 **Server stack (no Mojo):** `./script/run_embedded_stack.sh` (`warp-server` = tursopg + DBOS + `warp-core` + `warp-gateway`). Client: `./script/run_warp_embedded.sh` (sets `WARP_EMBEDDED=1`). Verify: `./script/check_rust_server.sh`. Layout: [`docs/rust-embedded-server.md`](docs/rust-embedded-server.md).
 
 Turso-specific Blaze/DBOS notes: `turso/AGENTS.md`, `turso/docs/postgres/BLAZE.md`.
+
+## Dagger
+
+macOS `.app`: GHA `macos-15` or local Mac — [`docs/dagger-macos-build.md`](docs/dagger-macos-build.md), `./script/build_warp_macos.sh` (`dagger check --warp-macos` + host Xcode). RWX: agent dispatch only.

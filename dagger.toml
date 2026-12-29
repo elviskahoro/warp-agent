@@ -1,0 +1,13 @@
+[modules.go-sdk]
+source = "dagger.io/sdk/go"
+
+[sdks.go]
+module = "go-sdk"
+
+[modules.warp-macos]
+main = true
+source = ".dagger/modules/warp-macos"
+
+[sdks.go.scopes.".dagger/modules/warp-macos"]
+is-module = true
+name = "warp-macos"
