@@ -1,73 +1,50 @@
 # warp-agent
 
-**Canonical repository:** [github.com/elviskahoro/warp-agent](https://github.com/elviskahoro/warp-agent)
+I'm [Elvis Kahoro](https://www.linkedin.com/in/elviskahoro/) — Warp alum and
+former employee. I think Warp is one of the best developer tools and products,
+full stop. This repo is my **experimental fork**: a playground to prototype
+product ideas I care about, not something Warp the company ships or endorses.
 
-Fully embedded Warp agent stack: three forks as git subtrees in
-one repo, so the whole thing builds offline with path dependencies and
-no external services except LLM API calls.
+**Disclaimer:** This project is **not** official, **not** endorsed by
+[warp.dev](https://www.warp.dev), **not** a replacement for Warp, and **not**
+competing with it. There is **no** hosted service here — just source and builds
+you run yourself if you want to explore the same hypotheses.
 
-| Prefix | Fork | Source branch |
-| --- | --- | --- |
-| `warp/` | Warp fork | `elviskahoro/warp@master` |
-| `turso/` | Turso fork (Postgres frontend `tursopg` passes the DBOS Rust probe) | `elviskahoro/turso@dbos-support` |
-| `dbos-rust/` | DBOS Rust SDK fork | `elviskahoro/dbos-transact-rust@main` (fork of `dbos-inc/dbos-transact-rust`) |
+## What I'm building toward
 
-Imported with `git subtree add --squash` (LFS smudge skipped; Windows
-binaries under `warp/` stay LFS pointers).
+Most coding-agent stacks today meet the model through **TUI harnesses** —
+terminal panes and stdin/stdout loops that approximate an IDE. I want agents
+that operate against **real GUI primitives**: a proper editor and terminal
+client with the same surfaces a human uses, not a stripped-down harness
+wrapped around a shell.
 
-Update a fork:
+You can fork this to **quickly iterate on ideas and user experiences** on top of
+a serious terminal — a real editor and client, not yet another CLI agent
+framework.
 
-```bash
-git fetch <remote> <branch>
-git subtree pull --prefix=<dir> --squash <remote> <branch>
-```
+## Ideas I'm testing
 
-Remotes: `warpfork` = elviskahoro/warp, `tursofork` = elviskahoro/turso,
-`dbosfork` = elviskahoro/dbos-transact-rust.
+- **GUI-native agents** — Drive and observe agents through Warp's real editor and
+  terminal UI instead of TUI-only harnesses.
+- **Durable sessions** — Long-lived agent identity and state using [DBOS durable
+  objects](https://www.dbos.dev/blog/intro-durable-objects) (brand new, cutting
+  edge). Durable objects keep entity state in Postgres while each turn runs as a
+  short durable workflow — a better fit for agents that live a long time than
+  one endless workflow. To run that **without hosted Postgres**, I had to put
+  Postgres support on top of [Turso](https://turso.tech/) (`tursopg` in this
+  tree) so DBOS can run embedded beside the client.
+- **Fast cold starts** — [Dagger](https://dagger.io/)-cached builds and CI so
+  iterating on a heavy GUI client doesn't mean paying full compile cost every
+  time.
+- **Bring your own compute** — [RWX](https://www.rwx.com/)'s
+  [container runtime](https://www.rwx.com/blog/we-deleted-our-dockerfiles) (OCI-compatible,
+  content-based caching, no Dockerfile churn) for cloud agent workspaces that
+  cold-start in seconds — the same machinery they use instead of `docker build`.
 
-Vendor trees under `vendors/`:
+## Try it
 
-- **`vendors/agent-frameworks/`** — coding-agent framework submodules (`goose`,
-  `pi`, `Codewhale`, `jcode`, `openwarp`, `amazon-q-developer-cli`, `ante`,
-  `thClaws`, `alphacode`, `octomind`, `aichat`, `gascity`, `adk-python`).
-- **`vendors/agent-otel/`** — cross-harness telemetry and memory vendors (Beacon,
-  `agent-top`, `traka`, `cetra`, and related Rust projects). See
-  [`vendors/agent-otel/README.md`](vendors/agent-otel/README.md).
-- **`vendors/blaze`** and **`vendors/warp-workflows`** — vendored trees, not
-  submodules.
+Prebuilt macOS app (when published):
 
-Fetch a submodule with
-`git submodule update --init --depth 1 vendors/agent-frameworks/<name>` (or
-`vendors/agent-otel/<name>`). Bump to latest default branch with
-`git submodule update --remote`.
+**[Latest release — `warp.dmg`](https://github.com/elviskahoro/warp-agent/releases/latest)**
 
-This repo is the **canonical** stack: fork subtrees, path-linked builds
-(e.g. `warp/crates/agent-session` → `../turso/postgres/*`, `../dbos-rust`),
-and the all-Rust server stack (`warp-core` + `warp-gateway`) — no Mojo runtime.
-
-## Server stack (all Rust)
-
-| Crate | Role |
-| --- | --- |
-| `core/` (`warp-core`) | Agent REST API + session WebSocket (replaces **mojo-warp-server**) |
-| `gateway/` (`warp-gateway`) | Full Warp GraphQL SDL on `/graphql/v2` (embedded defaults + agent overrides), messages, SSE, REST proxy to core |
-| `server/` (`warp-server`) | One process: core on 8081/8082 + gateway on `PORT` (8080) |
-
-```bash
-./script/run_embedded_stack.sh    # tursopg + DBOS + gateway + core (recommended)
-cargo build --manifest-path server/Cargo.toml && cargo run --manifest-path server/Cargo.toml
-# or separately:
-cargo run -p warp-core            # PORT=8081, WARP_WS_PORT=8082
-CORE_URL=http://127.0.0.1:8081 cargo run -p warp-gateway
-./script/smoke_rust_stack.sh      # core + gateway + gateway unit tests
-./script/check_rust_server.sh     # smoke + GraphQL full-surface tests + core/gateway unit tests
-```
-
-Embedded server layout and remaining gaps: [docs/rust-embedded-server.md](docs/rust-embedded-server.md).
-
-GraphQL framework notes: [docs/rust-graphql-framework-choice.md](docs/rust-graphql-framework-choice.md).
-`CORE_URL` (or legacy `MOJO_URL`) points the gateway at `warp-core`.
-
-Blaze dev loop (Conductor → RWX when Landlock is missing): see [`AGENTS.md`](AGENTS.md).
-
-DBOS on embedded tursopg: [`dbos-tursopg-integration/`](dbos-tursopg-integration/) (`cargo test` or `./script/check_dbos_turso_compat.sh e2e`).
+Clone and build paths for maintainers: [docs/maintainer.md](docs/maintainer.md).
