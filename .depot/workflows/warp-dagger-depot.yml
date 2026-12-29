@@ -1,0 +1,52 @@
+# Depot CI — Dagger check on Depot engine + dmg on depot-macos
+# Source: .github/workflows/warp-dagger-depot.yml
+
+name: warp-dagger-depot
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  dagger-check:
+    name: dagger check (Depot engine)
+    runs-on: depot-ubuntu-24.04-4,dagger=1.0.0
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: dagger check
+        run: dagger check
+
+  build-warp-dmg:
+    name: WarpOss.dmg (depot-macos)
+    needs: dagger-check
+    runs-on: depot-macos-26
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+      - name: Toolchain smoke
+        run: |
+          uname -sm
+          xcode-select -p
+          xcodebuild -version | head -2
+      - name: Install build deps (Homebrew)
+        run: brew install create-dmg protobuf
+      - name: Build warp.dmg
+        env:
+          WARP_SKIP_COMMON_SKILLS_INSTALL: "1"
+        run: ./script/build_warp_macos_host.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: warp-dmg
+          path: .context/out/warp.dmg
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: warp-oss-macos
+          path: .context/out/warp-oss-macos.tar.gz
+          if-no-files-found: error
