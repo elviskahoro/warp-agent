@@ -1,7 +1,7 @@
 # warp-agent
 
-I'm [Elvis Kahoro](https://www.linkedin.com/in/elviskahoro/) — Warp alum and
-former employee. I think Warp is one of the best developer tools in existence and products ever made (democratizing the terminal is huge!),
+I'm [Elvis Kahoro](https://www.linkedin.com/in/elviskahoro/) a Warp alum and huge believer!
+IMO, Warp is one of the best developer tools in existence and products ever made (democratizing the terminal is huge!),
 full stop. This repo is my **experimental fork**: a playground to prototype
 product ideas I care about, not something Warp the company ships or endorses.
 
