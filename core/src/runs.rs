@@ -135,6 +135,8 @@ pub struct RunStore {
     prefix: String,
     uuids: bool,
     dir: Option<PathBuf>,
+    pg: Option<std::sync::Arc<sqlx::PgPool>>,
+    checkpoint: Option<crate::runs_pg::RunCheckpoint>,
 }
 
 impl RunStore {
@@ -144,6 +146,29 @@ impl RunStore {
             prefix: "run-".to_string(),
             uuids: false,
             dir: None,
+            pg: None,
+            checkpoint: None,
+        }
+    }
+
+    pub async fn from_postgres(
+        pool: sqlx::PgPool,
+        checkpoint: crate::runs_pg::RunCheckpoint,
+    ) -> Self {
+        let pool = std::sync::Arc::new(pool);
+        let runs = crate::runs_pg::load_runs(&pool)
+            .await
+            .unwrap_or_else(|e| {
+                tracing::warn!("run store: postgres load failed: {e}");
+                Vec::new()
+            });
+        Self {
+            runs,
+            prefix: "run-".to_string(),
+            uuids: true,
+            dir: None,
+            pg: Some(pool),
+            checkpoint: Some(checkpoint),
         }
     }
 
@@ -153,6 +178,8 @@ impl RunStore {
             prefix: "run-".to_string(),
             uuids,
             dir: dir.clone(),
+            pg: None,
+            checkpoint: None,
         };
         if let Some(ref d) = dir {
             if let Err(e) = fs::create_dir_all(d) {
@@ -215,6 +242,7 @@ impl RunStore {
     }
 
     fn save(&self, i: usize) {
+        self.persist(i);
         let Some(ref dir) = self.dir else {
             return;
         };
@@ -241,6 +269,12 @@ impl RunStore {
         let path = dir.join(format!("{}.run", r.run_id));
         if let Err(e) = fs::write(path, text) {
             tracing::warn!("run store: write failed: {e}");
+        }
+    }
+
+    fn persist(&self, i: usize) {
+        if let Some(ref pool) = self.pg {
+            crate::runs_pg::persist_run(pool, &self.runs[i]);
         }
     }
 
@@ -344,6 +378,8 @@ impl RunStore {
                 self.runs[i].state = if ok { SUCCEEDED } else { FAILED }.to_string();
                 self.runs[i].summary = summary.to_string();
                 self.save(i);
+                let state = self.runs[i].state.clone();
+                crate::runs_pg::fire_checkpoint(&self.checkpoint, run_id, &state);
             }
         }
     }

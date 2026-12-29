@@ -4,8 +4,9 @@
 
 ```
 warp-server (one process, recommended)
+├── embedded tursopg + DBOS (loopback pgwire, data under WARP_DATA_DIR)
 ├── warp-gateway :8080   GraphQL + messages + SSE + /api/v1 proxy
-├── warp-core    :8081   Agent REST API
+├── warp-core    :8081   Agent REST API (runs in postgres + DBOS checkpoints)
 └── warp-core WS :8082   /sessions/join/<run_id> (session sharing)
 ```
 
@@ -14,11 +15,14 @@ Separate processes: `cargo run -p warp-core` and `CORE_URL=http://127.0.0.1:8081
 ## Verify
 
 ```bash
-./script/check_rust_server.sh   # smoke stack + full GraphQL surface tests + unit tests
-./script/smoke_graphql.sh       # all RootQuery / RootMutation fields execute without errors
-cargo test -p warp-core
+./script/check_rust_server.sh        # smoke stack + embedded warp-server + GraphQL + unit tests
+./script/run_embedded_stack.sh       # one process: tursopg + DBOS + gateway + core
+./script/run_warp_embedded.sh        # Warp OSS client (fast_dev) against embedded server
+./script/smoke_graphql.sh
+cargo test -p warp-core --lib
 cargo test -p warp-gateway
-./script/check_dbos_turso_compat.sh e2e   # DB layer proof (not yet wired into core runs)
+cargo build --manifest-path server/Cargo.toml   # full embedded binary
+./script/check_dbos_turso_compat.sh e2e
 ```
 
 ## Environment
@@ -44,7 +48,12 @@ Same SDL as production Warp (`gateway/schema/warp_schema.graphql`, ~5.5k lines):
 
 Smoke tests (`gateway/src/graphql_smoke.rs`) run all root queries, all root mutations (SDL-minimal variables), and client-shaped documents in `graphql_queries.rs`.
 
+## Embedded data layer
+
+- **Agent runs** persist in `warp_agent_runs` (tursopg via sqlx); terminal states fire a DBOS `warp_run_checkpoint` workflow.
+- **Warp-only `warp-core`** (without `warp-server`) still uses file-backed `WARP_DATA_DIR` unless `WARP_DATABASE_URL` is set.
+
 ## Not yet (outside GraphQL surface)
 
-- DBOS-durable run workflows (runs are file-backed like Mojo slice 1)
 - Production Warp Cloud business logic inside individual mutations (embedded responses are structurally valid defaults + fixtures, not durable Warp Drive / billing state)
+- Dagger + DBOS local dispatch on by default; set `WARP_DISPATCH_MODE=rwx` for cloud (`docs/agent-dispatch.md`)

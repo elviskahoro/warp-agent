@@ -1,57 +1,12 @@
-//! RWX dispatch (port of `dispatch.mojo`).
+//! Cloud dispatch: RWX runs `warp-agent-dispatch`, which executes the same Dagger flow.
 
 use std::process::{Child, Command, Stdio};
 
+use serde_json;
+use warp_dispatch_flow::AgentRunParams;
+
+use super::Dispatcher;
 use crate::runs::RunStore;
-
-pub trait Dispatcher: Send + Sync {
-    fn dispatch(
-        &mut self,
-        run_id: &str,
-        prompt: &str,
-        title: &str,
-        repo: &str,
-        checkout: &str,
-    ) -> bool;
-    fn cancel(&mut self, rwx_run_id: &str);
-    fn reap(&mut self, store: &mut RunStore);
-}
-
-pub struct RecordingDispatcher {
-    pub dispatched: Vec<String>,
-    pub cancelled: Vec<String>,
-    pub ok: bool,
-}
-
-impl RecordingDispatcher {
-    pub fn new(ok: bool) -> Self {
-        Self {
-            dispatched: Vec::new(),
-            cancelled: Vec::new(),
-            ok,
-        }
-    }
-}
-
-impl Dispatcher for RecordingDispatcher {
-    fn dispatch(
-        &mut self,
-        run_id: &str,
-        _prompt: &str,
-        _title: &str,
-        _repo: &str,
-        _checkout: &str,
-    ) -> bool {
-        self.dispatched.push(run_id.to_string());
-        self.ok
-    }
-
-    fn cancel(&mut self, rwx_run_id: &str) {
-        self.cancelled.push(rwx_run_id.to_string());
-    }
-
-    fn reap(&mut self, _store: &mut RunStore) {}
-}
 
 pub struct RwxDispatcher {
     key: String,
@@ -59,6 +14,7 @@ pub struct RwxDispatcher {
     git_ref: String,
     harness: String,
     public_url: String,
+    dispatch_bin: String,
     children: Vec<(Child, String)>,
 }
 
@@ -71,6 +27,8 @@ impl RwxDispatcher {
             git_ref: std::env::var("WARP_RWX_REF").unwrap_or_else(|_| "main".to_string()),
             harness: std::env::var("WARP_RWX_HARNESS").unwrap_or_else(|_| "vercel".to_string()),
             public_url: std::env::var("WARP_PUBLIC_URL").unwrap_or_default(),
+            dispatch_bin: std::env::var("WARP_AGENT_DISPATCH_BIN")
+                .unwrap_or_else(|_| "warp-agent-dispatch".to_string()),
             children: Vec::new(),
         }
     }
@@ -88,8 +46,25 @@ impl RwxDispatcher {
             git_ref: git_ref.to_string(),
             harness: harness.to_string(),
             public_url: public_url.to_string(),
+            dispatch_bin: "warp-agent-dispatch".into(),
             children: Vec::new(),
         }
+    }
+
+    fn params_json(
+        &self,
+        run_id: &str,
+        prompt: &str,
+        title: &str,
+        repo: &str,
+        checkout: &str,
+    ) -> String {
+        let repo = if repo.is_empty() { &self.repo } else { repo };
+        let mut p = AgentRunParams::from_dispatch(run_id, prompt, title, repo, checkout);
+        if !self.public_url.is_empty() {
+            p.core_base_url = self.public_url.clone();
+        }
+        serde_json::to_string(&p).unwrap_or_default()
     }
 
     pub fn argv(
@@ -101,6 +76,7 @@ impl RwxDispatcher {
         checkout: &str,
     ) -> Vec<String> {
         let repo = if repo.is_empty() { &self.repo } else { repo };
+        let params_json = self.params_json(run_id, prompt, title, repo, checkout);
         let mut args = vec![
             "rwx".to_string(),
             "dispatch".to_string(),
@@ -112,7 +88,7 @@ impl RwxDispatcher {
             "--title".to_string(),
             format!("agent: {title}"),
         ];
-        let params = [
+        let static_params = [
             format!("run-id={run_id}"),
             format!("prompt={prompt}"),
             format!("repo={repo}"),
@@ -121,11 +97,15 @@ impl RwxDispatcher {
             format!("harness={}", self.harness),
             format!("checkout={checkout}"),
             format!("server-root-url={}", self.public_url),
+            format!("dispatch-bin={}", self.dispatch_bin),
+            format!("flow=dagger"),
         ];
-        for p in params {
+        for p in static_params {
             args.push("--param".to_string());
             args.push(p);
         }
+        args.push("--param".to_string());
+        args.push(format!("agent-run-params-json={params_json}"));
         args
     }
 }

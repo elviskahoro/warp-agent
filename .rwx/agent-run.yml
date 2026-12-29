@@ -1,0 +1,124 @@
+# Warp agent dispatch: RWX sandbox wraps the shared Dagger flow (`warp-agent-dispatch`).
+#
+# Smoke (unpushed OK — `rwx run` uploads a git patch):
+#   export RWX_ACCESS_TOKEN=...
+#   ./script/smoke_rwx_agent_dispatch.sh
+#
+# Production dispatch (remote ref must contain this file):
+#   rwx dispatch agent-run --ref <branch> --wait --param run-id=... --param flow=dagger ...
+
+on:
+  cli:
+    init:
+      commit-sha: ${{ event.git.sha }}
+      run-id: rwx-cli-smoke
+      prompt: rwx dagger smoke
+      title: smoke
+      repo: ""
+      harness: vercel
+      checkout: ""
+      server-root-url: http://127.0.0.1:8081
+      dispatch-bin: warp-agent-dispatch
+      flow: dagger
+      agent-run-params-json: ""
+
+  dispatch:
+    key: agent-run
+    params:
+      - run-id
+      - prompt
+      - title
+      - repo
+      - ref
+      - branch
+      - harness
+      - checkout
+      - server-root-url
+      - dispatch-bin
+      - flow
+      - agent-run-params-json
+    init:
+      commit-sha: ${{ event.git.sha }}
+      run-id: ${{ event.dispatch.params.run-id }}
+      prompt: ${{ event.dispatch.params.prompt }}
+      title: ${{ event.dispatch.params.title }}
+      repo: ${{ event.dispatch.params.repo }}
+      harness: ${{ event.dispatch.params.harness }}
+      checkout: ${{ event.dispatch.params.checkout }}
+      server-root-url: ${{ event.dispatch.params.server-root-url }}
+      dispatch-bin: ${{ event.dispatch.params.dispatch-bin }}
+      flow: ${{ event.dispatch.params.flow }}
+      agent-run-params-json: ${{ event.dispatch.params.agent-run-params-json }}
+    target: agent-dispatch
+
+base:
+  image: ubuntu:26.04
+  config: rwx/base 1.2.4
+
+tasks:
+  - key: code
+    call: git/clone 2.5.0
+    with:
+      preserve-git-dir: true
+      repository: https://github.com/elviskahoro/warp-agent.git
+      ref: ${{ init.commit-sha }}
+      github-token: ${{ github.token }}
+
+  - key: build-tools
+    use: code
+    run: |
+      sudo apt-get update -qq
+      sudo apt-get install -y -qq build-essential pkg-config libssl-dev clang cmake curl git ca-certificates
+
+  - key: rust
+    use: build-tools
+    run: |
+      curl -fsSL https://sh.rustup.rs | sh -s -- -y --default-toolchain stable
+      echo "$HOME/.cargo/bin:$PATH" > "$RWX_ENV/PATH"
+
+  - key: dispatch-bin
+    use: rust
+    timeout: 45m
+    run: |
+      set -euo pipefail
+      cd "$RWX_WORKSPACE_DIR"
+      cargo build --manifest-path warp-dispatch-flow/Cargo.toml --bin warp-agent-dispatch
+      install -m 755 warp-dispatch-flow/target/debug/warp-agent-dispatch "$HOME/.cargo/bin/warp-agent-dispatch"
+      command -v warp-agent-dispatch
+
+  - key: docker-images
+    use: build-tools
+    docker: preserve-data
+    run: |
+      docker pull alpine:3.20
+      docker pull registry.dagger.io/engine:v1.0.0
+
+  - key: agent-dispatch
+    use: [dispatch-bin, docker-images]
+    docker: true
+    timeout: 30m
+    runner:
+      cpus: 4
+    run: |
+      set -euo pipefail
+      FLOW="${{ init.flow }}"
+      if [ "$FLOW" != "dagger" ]; then
+        echo "unsupported flow=$FLOW (expected dagger)" >&2
+        exit 1
+      fi
+      PARAMS_JSON='${{ init.agent-run-params-json }}'
+      if [ -n "$PARAMS_JSON" ]; then
+        export WARP_AGENT_RUN_PARAMS_JSON="$PARAMS_JSON"
+      else
+        export RUN_ID='${{ init.run-id }}'
+        export PROMPT='${{ init.prompt }}'
+        export TITLE='${{ init.title }}'
+        export REPO='${{ init.repo }}'
+        export CHECKOUT='${{ init.checkout }}'
+        export CORE_URL='${{ init.server-root-url }}'
+        export WARP_RWX_HARNESS='${{ init.harness }}'
+        export WARP_SKIP_HARNESS_CALLBACKS=1
+      fi
+      echo "running warp-agent-dispatch (flow=dagger) run_id=${RUN_ID:-json}"
+      warp-agent-dispatch
+      echo "agent-dispatch: ok"

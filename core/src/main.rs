@@ -18,5 +18,5 @@ async fn main() -> Result<(), std::io::Error> {
         .and_then(|p| p.parse().ok())
         .unwrap_or(8082);
 
-    run_servers(http_port, ws_port).await
+    run_servers(http_port, ws_port, None).await
 }

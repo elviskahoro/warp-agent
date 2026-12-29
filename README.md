@@ -52,7 +52,8 @@ and the all-Rust server stack (`warp-core` + `warp-gateway`) — no Mojo runtime
 | `server/` (`warp-server`) | One process: core on 8081/8082 + gateway on `PORT` (8080) |
 
 ```bash
-cargo run -p warp-server          # recommended local / Modal layout
+./script/run_embedded_stack.sh    # tursopg + DBOS + gateway + core (recommended)
+cargo build --manifest-path server/Cargo.toml && cargo run --manifest-path server/Cargo.toml
 # or separately:
 cargo run -p warp-core            # PORT=8081, WARP_WS_PORT=8082
 CORE_URL=http://127.0.0.1:8081 cargo run -p warp-gateway

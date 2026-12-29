@@ -1,0 +1,22 @@
+[package]
+name = "warp-dispatch-flow"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "Shared Dagger agent-run pipeline for local and RWX dispatch"
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "warp-agent-dispatch"
+path = "src/bin/warp-agent-dispatch.rs"
+
+[dependencies]
+dagger-sdk = "1.0"
+eyre = "0.6"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }

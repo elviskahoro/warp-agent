@@ -9,18 +9,27 @@ This file provides guidance when working with code in this repository.
 - `./script/run-tui` - Build and run the headless TUI front-end (`crates/warp_tui`)
 - `cargo bundle --bin warp` - Bundle the main (GUI) app
 
-### Running with local warp-server
-To connect Warp client to a local warp-server instance:
+### Running with local / embedded warp-server
+
+From the **warp-agent** repo (sibling `warp/` subtree):
 
 ```bash
-# Connect to server on default port 8080
-WITH_LOCAL_SERVER=1 ./script/run
+# Terminal 1 — embedded tursopg + DBOS + GraphQL + agent API
+../script/run_embedded_stack.sh
 
-# Connect to server on custom port (e.g., 8082)
-WITH_LOCAL_SERVER=1 SERVER_ROOT_URL=http://localhost:8082 WS_SERVER_URL=ws://localhost:8082/graphql/v2 ./script/run
+# Terminal 2 — Warp OSS (skip login) pointed at the embedded stack
+../script/run_warp_embedded.sh
+```
+
+Or from this crate only (legacy env overrides):
+
+```bash
+WITH_LOCAL_SERVER=1 ./script/run
+WARP_EMBEDDED=1 SERVER_ROOT_URL=http://127.0.0.1:8080 WS_SERVER_URL=ws://127.0.0.1:8080/graphql/v2 ./script/run --features fast_dev
 ```
 
 Environment variables:
+- `WARP_EMBEDDED=1` — baked-in localhost server + RTC + session-sharing URLs (`warp_core` OSS channel)
 - `SERVER_ROOT_URL` - HTTP endpoint (default: `http://localhost:8080`)
 - `WS_SERVER_URL` - WebSocket endpoint (default: `ws://localhost:8080/graphql/v2`)
 

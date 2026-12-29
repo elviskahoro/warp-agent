@@ -5,9 +5,10 @@ pub mod http;
 pub mod jsonlite;
 pub mod router;
 pub mod runs;
+pub mod runs_pg;
 pub mod session;
 
-pub use dispatch::{Dispatcher, RecordingDispatcher, RwxDispatcher};
+pub use dispatch::{dispatcher_from_env, Dispatcher, RecordingDispatcher, RwxDispatcher};
 pub use http::authorized;
 pub use router::{route, Reply};
 pub use runs::RunStore;
@@ -36,15 +37,41 @@ impl ServerState {
 
     pub fn from_env() -> Arc<Self> {
         let store = Arc::new(Mutex::new(RunStore::from_env()));
-        let dispatcher = Box::new(RwxDispatcher::from_env());
+        let dispatcher = dispatcher_from_env();
+        let token = std::env::var("WARP_SERVER_TOKEN").unwrap_or_default();
+        Self::new(store, dispatcher, token)
+    }
+
+    pub async fn from_env_embedded(
+        pool: sqlx::PgPool,
+        checkpoint: runs_pg::RunCheckpoint,
+        dispatcher: Box<dyn Dispatcher + Send>,
+    ) -> Arc<Self> {
+        let store = Arc::new(Mutex::new(
+            RunStore::from_postgres(pool, checkpoint).await,
+        ));
         let token = std::env::var("WARP_SERVER_TOKEN").unwrap_or_default();
         Self::new(store, dispatcher, token)
     }
 }
 
 /// Run HTTP API (`PORT` or `http_port`) and session WebSocket (`WARP_WS_PORT` or `ws_port`).
-pub async fn run_servers(http_port: u16, ws_port: u16) -> Result<(), std::io::Error> {
-    let state = ServerState::from_env();
+pub async fn run_servers(
+    http_port: u16,
+    ws_port: u16,
+    embedded: Option<(sqlx::PgPool, runs_pg::RunCheckpoint, Box<dyn Dispatcher + Send>)>,
+) -> Result<(), std::io::Error> {
+    let state = if let Some((pool, checkpoint, dispatcher)) = embedded {
+        ServerState::from_env_embedded(pool, checkpoint, dispatcher).await
+    } else if let Ok(url) = std::env::var("WARP_DATABASE_URL") {
+        let pool = sqlx::PgPool::connect(&url)
+            .await
+            .map_err(std::io::Error::other)?;
+        warp_embedded_schema(&pool).await.map_err(std::io::Error::other)?;
+        ServerState::from_env_embedded(pool, Arc::new(|_, _| {}), dispatcher_from_env()).await
+    } else {
+        ServerState::from_env()
+    };
     if state.token.is_empty() {
         tracing::warn!("WARP_SERVER_TOKEN is not set — API auth disabled");
     }
@@ -66,6 +93,26 @@ pub async fn run_servers(http_port: u16, ws_port: u16) -> Result<(), std::io::Er
         axum::serve(listener, ws_app).await
     };
     tokio::try_join!(http, ws)?;
+    Ok(())
+}
+
+async fn warp_embedded_schema(pool: &sqlx::PgPool) -> Result<(), sqlx::Error> {
+    sqlx::query(sqlx::AssertSqlSafe(
+        "CREATE TABLE IF NOT EXISTS warp_agent_runs (
+            run_id TEXT PRIMARY KEY,
+            title TEXT NOT NULL DEFAULT '',
+            prompt TEXT NOT NULL DEFAULT '',
+            state TEXT NOT NULL DEFAULT 'QUEUED',
+            summary TEXT NOT NULL DEFAULT '',
+            parent TEXT NOT NULL DEFAULT '',
+            repo TEXT NOT NULL DEFAULT '',
+            session_link TEXT NOT NULL DEFAULT '',
+            artifacts JSONB NOT NULL DEFAULT '[]'::jsonb,
+            term JSONB NOT NULL DEFAULT '[]'::jsonb
+        )",
+    ))
+    .execute(pool)
+    .await?;
     Ok(())
 }
 
@@ -238,6 +285,7 @@ mod router_tests {
         );
         let a = d.argv("run-1", "x; rm -rf /", "t", "", "");
         assert!(a.contains(&"prompt=x; rm -rf /".to_string()));
+        assert!(a.iter().any(|p| p == "flow=dagger"));
         assert_eq!(a[0], "rwx");
     }
 
