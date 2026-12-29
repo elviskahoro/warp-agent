@@ -22,8 +22,8 @@ jobs:
           uname -sm
           xcode-select -p
           xcodebuild -version | head -2
-      - name: Install create-dmg
-        run: brew install create-dmg
+      - name: Install build deps (Homebrew)
+        run: brew install create-dmg protobuf
       - uses: actions/setup-go@v5
         with:
           go-version: stable
