@@ -12,7 +12,7 @@ you run yourself if you want to explore the same hypotheses.
 
 I also maintain a fork of Turso and of DBOS's Rust SDK in this monorepo
 (`turso/`, `dbos-rust/`) to unlock the durability and embedded-Postgres
-affordances I'm ideating on here.
+affordances I'm ideating on here + to make this fully embeddable
 
 ## What I'm building toward
 
