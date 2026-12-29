@@ -1,5 +1,21 @@
-# Depot CI — Dagger check on Depot engine + dmg on depot-macos
-# Source: .github/workflows/warp-dagger-depot.yml
+# Depot CI — must match .github/workflows/warp-dagger-depot.yml
+# Refresh: cp .github/workflows/warp-dagger-depot.yml .depot/workflows/warp-dagger-depot.yml
+#          (or depot ci migrate workflows)
+
+# Canonical Warp CI: Dagger (warp-macos) + unsigned warp.dmg on macOS.
+#
+# Same workflow runs via:
+#   - Depot CI:  depot ci run --workflow .depot/workflows/warp-dagger-depot.yml
+#   - GitHub:    push main / workflow_dispatch (copy kept in sync under .depot/workflows/)
+#
+# Runner labels (optional GitHub repository variables):
+#   WARP_CI_LINUX_RUNNER  default depot-ubuntu-24.04-4
+#                         org + Depot Dagger sidecar: depot-ubuntu-24.04-4,dagger=1.0.0
+#   WARP_CI_MACOS_RUNNER  default depot-macos-26
+#                         fallback without Depot Mac: macos-latest
+#
+# Download artifacts: gh run download -R <owner>/warp-agent -n warp-dmg
+#                    depot ci artifacts list <run-id> -o json
 
 name: warp-dagger-depot
 
@@ -14,36 +30,23 @@ permissions:
 
 jobs:
   dagger-check:
-    name: dagger check
-    runs-on: depot-ubuntu-24.04-4
+    name: dagger check (warp-macos)
+    runs-on: ${{ vars.WARP_CI_LINUX_RUNNER || 'depot-ubuntu-24.04-4' }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
-      - name: Install Dagger CLI
-        run: ./script/install_dagger_gha.sh
       - name: dagger check
-        env:
-          PATH: ${{ github.workspace }}/.context/bin:${{ env.PATH }}
-        run: dagger check
+        run: ./script/ci_dagger_check.sh
 
   build-warp-dmg:
-    name: WarpOss.dmg (depot-macos)
+    name: WarpOss.dmg
     needs: dagger-check
-    runs-on: depot-macos-26
+    runs-on: ${{ vars.WARP_CI_MACOS_RUNNER || 'depot-macos-26' }}
     timeout-minutes: 180
     steps:
       - uses: actions/checkout@v4
-      - name: Toolchain smoke
-        run: |
-          uname -sm
-          xcode-select -p
-          xcodebuild -version | head -2
-      - name: Install build deps (Homebrew)
-        run: brew install create-dmg protobuf
       - name: Build warp.dmg
-        env:
-          WARP_SKIP_COMMON_SKILLS_INSTALL: "1"
-        run: ./script/build_warp_macos_host.sh
+        run: ./script/ci_build_warp_dmg.sh
       - uses: actions/upload-artifact@v4
         with:
           name: warp-dmg

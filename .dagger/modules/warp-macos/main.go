@@ -52,7 +52,9 @@ func (m *WarpMacos) WorkspaceLayout(ctx context.Context) error {
 
 // MacosBuildGuide documents the macOS build entrypoints.
 func (m *WarpMacos) MacosBuildGuide(ctx context.Context) (string, error) {
-	return `Warp macOS .app (macOS host only):
-  GHA or local: ./script/build_warp_macos.sh  (dagger check --warp-macos + host Xcode)
-  Docs: docs/dagger-macos-build.md`, nil
+	return `Warp macOS CI (Depot + GitHub share warp-dagger-depot):
+  Linux: ./script/ci_dagger_check.sh
+  macOS: ./script/ci_build_warp_dmg.sh → .context/out/warp.dmg
+  Local Mac: ./script/build_warp_macos.sh
+  Docs: docs/dagger-depot.md`, nil
 }

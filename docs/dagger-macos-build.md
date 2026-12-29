@@ -1,23 +1,24 @@
 # macOS Warp build (Dagger + host Xcode)
 
-macOS builds run **on a Mac** (GitHub Actions `macos-15` or your machine). There is **no** remote Mac guest, Mac Studio, or `Mac.tenant` path in this repo.
+macOS builds run **on a Mac** (Depot `depot-macos-26`, GitHub `macos-latest`, or your machine). There is **no** remote Mac guest or RWX path for `.dmg` in this repo.
 
-## GitHub Actions
+## CI (Depot + GitHub)
 
-Workflow: [`.github/workflows/warp-macos-preview.yml`](../.github/workflows/warp-macos-preview.yml) — [runs on GitHub](https://github.com/elviskahoro/warp-agent/actions/workflows/warp-macos-preview.yml)
+Single pipeline: [`warp-dagger-depot`](dagger-depot.md) — **`.github/workflows/warp-dagger-depot.yml`** and **`.depot/workflows/warp-dagger-depot.yml`** (same content).
 
-**Org + Depot:** [Dagger on Depot](dagger-depot.md) → [`.github/workflows/warp-dagger-depot.yml`](../.github/workflows/warp-dagger-depot.yml) (`dagger check` on Depot’s engine, dmg on `depot-macos-26`).
+1. **`script/ci_dagger_check.sh`** — `dagger check` (module **`warp-macos`**, `workspaceLayout`)
+2. **`script/ci_build_warp_dmg.sh`** — Homebrew deps + **`script/build_warp_macos_host.sh`** → **`.context/out/warp.dmg`** (+ `.app` tarball)
 
-1. `dagger check --warp-macos` — module **`warp-macos`** (`workspaceLayout`)
-2. `./script/build_warp_macos_host.sh` — `./script/bundle` → **`.context/out/warp.dmg`** (+ `.app` tarball)
+Trigger on GitHub: [warp-dagger-depot workflow](https://github.com/elviskahoro/warp-agent/actions/workflows/warp-dagger-depot.yml).
 
 Optional secret **`DAGGER_CLOUD_TOKEN`** for Cloud traces on `dagger check`.
 
 | Script | Role |
 | --- | --- |
-| `script/install_dagger_gha.sh` | Dagger CLI in `.context/bin` |
-| `script/dagger_macos_gha_smoke.sh` | Xcode + `dagger check` |
-| `script/build_warp_macos_gha.sh` | Check + host build |
+| `script/ci_dagger_check.sh` | CI Dagger check (Depot + GHA) |
+| `script/ci_build_warp_dmg.sh` | CI macOS bundle + dmg |
+| `script/install_dagger_gha.sh` | Dagger CLI in `.context/bin` when sidecar CLI absent |
+| `script/build_warp_macos_gha.sh` | Local/GHA helper: optional check + host build |
 
 ## Local Mac
 

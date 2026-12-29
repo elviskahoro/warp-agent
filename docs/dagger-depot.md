@@ -1,60 +1,67 @@
-# Dagger on Depot (GitHub Actions)
+# Dagger on Depot (single CI pipeline)
 
-This follows the [Dagger ❤️ Depot](https://dagger.io/blog/dagger-and-depot/) integration: one label change gives you a Depot runner plus a **persistent Dagger Engine** next to it.
+One workflow — **`warp-dagger-depot`** — runs the same Dagger + macOS steps on **Depot CI** and **GitHub Actions**.
 
-Workflows:
+| Copy | How it runs |
+|------|-------------|
+| [`.depot/workflows/warp-dagger-depot.yml`](../.depot/workflows/warp-dagger-depot.yml) | `depot ci run --workflow .depot/workflows/warp-dagger-depot.yml --follow` |
+| [`.github/workflows/warp-dagger-depot.yml`](../.github/workflows/warp-dagger-depot.yml) | `push` to `main` or **workflow_dispatch** |
 
-- **Depot CI (personal repo):** [`.depot/workflows/warp-dagger-depot.yml`](../.depot/workflows/warp-dagger-depot.yml) — created via `depot ci migrate`
-- **GitHub Actions + Depot runners (org repo):** [`.github/workflows/warp-dagger-depot.yml`](../.github/workflows/warp-dagger-depot.yml)
+Keep both files identical (refresh: `cp .github/workflows/warp-dagger-depot.yml .depot/workflows/` or `depot ci migrate workflows`).
 
-## How this repo uses it
+## Pipeline
 
-| Job | Runner | What runs |
-|-----|--------|-----------|
-| **dagger-check** | `depot-ubuntu-24.04-4,dagger=1.0.0` | `dagger check` → module **`warp-macos`** (`workspaceLayout`) on the Depot-backed engine with cache |
-| **build-warp-dmg** | `depot-macos-26` | `./script/build_warp_macos_host.sh` → **`.context/out/warp.dmg`** (Xcode / `cargo bundle`; cannot run inside the Linux Dagger engine) |
+| Job | Runner (default) | Entry script |
+|-----|------------------|--------------|
+| **dagger-check** | `depot-ubuntu-24.04-4` | [`script/ci_dagger_check.sh`](../script/ci_dagger_check.sh) → `dagger check` (**warp-macos** `workspaceLayout`) |
+| **build-warp-dmg** | `depot-macos-26` | [`script/ci_build_warp_dmg.sh`](../script/ci_build_warp_dmg.sh) → **`.context/out/warp.dmg`** |
 
-So: **Dagger in Depot** for pipeline checks and cache; **Depot macOS** for the actual `.dmg`.
+The macOS bundle uses Xcode / `cargo bundle` on the host; it does not run inside the Linux Dagger engine.
+
+## Runner labels (optional)
+
+GitHub repository **variables** override defaults without forking the workflow:
+
+| Variable | Default | Example override |
+|----------|---------|------------------|
+| `WARP_CI_LINUX_RUNNER` | `depot-ubuntu-24.04-4` | `depot-ubuntu-24.04-4,dagger=1.0.0` (org + [Depot Dagger sidecar](https://dagger.io/blog/dagger-and-depot/)) |
+| `WARP_CI_MACOS_RUNNER` | `depot-macos-26` | `macos-latest` (no Depot Mac) |
+
+[`script/ci_dagger_check.sh`](../script/ci_dagger_check.sh) installs the Dagger CLI when it is not already on `PATH` (Depot CI without the sidecar label).
 
 ## Prerequisites
 
-1. **GitHub organization** repo — [Depot GHA runners do not support personal accounts](https://depot.dev/docs/github-actions/overview). Until the repo is under an org, use [`.github/workflows/warp-macos-preview.yml`](../.github/workflows/warp-macos-preview.yml) on `macos-latest` instead.
-2. [Depot](https://depot.dev) account — connect **GitHub Actions** to your org ([quickstart](https://depot.dev/docs/github-actions/quickstart)).
-3. **Dagger Cloud** token in Depot: dashboard → **CI Runners** → **Dagger** → **Add token** ([Depot Dagger docs](https://depot.dev/docs/github-actions/integrations/dagger)).
+1. **Depot** connected to the repo ([Depot CI overview](https://depot.dev/docs/ci/overview)).
+2. For org repos using Depot on GHA: [GitHub Actions quickstart](https://depot.dev/docs/github-actions/quickstart) and optional **Dagger Cloud** token in Depot (**CI Runners → Dagger**).
+3. Optional secret **`DAGGER_CLOUD_TOKEN`** on GitHub for Cloud traces during `dagger check`.
 
-Depot marks the Dagger sidecar integration as **deprecated** in their docs; it still matches the blog flow. If it is removed from your plan, run `dagger check` on a normal `depot-ubuntu-*` runner with a self-managed engine or keep GitHub-hosted Linux for checks only.
-
-## Pin engine version
-
-`runs-on` must include the engine version your CLI expects, for example:
-
-```yaml
-runs-on: depot-ubuntu-24.04-4,dagger=1.0.0
-```
-
-Bump `DEPOT_DAGGER_ENGINE_VERSION` in `warp-dagger-depot.yml` when you upgrade Dagger in this repo.
-
-## Avoid duplicate macOS builds
-
-With `push: main`, **both** `warp-dagger-depot` and `warp-macos-preview` can run. While moving to Depot:
-
-- Disable or remove `push` on `warp-macos-preview.yml`, or
-- Drop `push` from `warp-dagger-depot.yml` until the org + Depot app are ready.
+Personal GitHub accounts cannot use Depot’s GHA runner labels on github.com; use **`depot ci run`** with `.depot/workflows/` instead.
 
 ## Download `warp.dmg`
 
-After a successful **build-warp-dmg** job:
+**GitHub Actions:**
 
 ```bash
-gh run watch -R <org>/warp-agent --exit-status
-gh run download -R <org>/warp-agent -n warp-dmg
+gh run list -R elviskahoro/warp-agent --workflow=warp-dagger-depot.yml
+gh run download -R elviskahoro/warp-agent <run-id> -n warp-dmg
 ```
+
+**Depot CI:**
+
+```bash
+depot ci artifacts list <run-id> -o json
+```
+
+## Legacy workflows
+
+- **`warp-macos-preview`** — deprecated; `workflow_dispatch` only, `macos-latest`, dmg-only (no Dagger job). Prefer **`warp-dagger-depot`**.
 
 ## Local
 
 ```bash
-dagger check          # same as CI check job (needs container runtime)
-./script/build_warp_macos_host.sh   # Mac only, produces dmg
+dagger check                          # same as CI check job (needs container runtime)
+./script/build_warp_macos_host.sh     # Mac only
+./script/build_warp_macos.sh          # Mac: optional check + host build
 ```
 
 See also [`dagger-macos-build.md`](dagger-macos-build.md).

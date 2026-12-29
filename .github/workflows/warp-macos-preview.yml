@@ -1,11 +1,11 @@
-# macOS Warp OSS: unsigned WarpOss.dmg on GitHub Actions (elviskahoro/warp-agent).
+# DEPRECATED — use warp-dagger-depot (Depot CI + GHA share one pipeline).
+# Manual fallback only: GitHub-hosted macOS when Depot runners are unavailable.
+# Set repo variable WARP_CI_MACOS_RUNNER=macos-latest is not needed here; this workflow
+# always uses macos-latest and skips the Dagger job (host build only).
 
 name: warp-macos-preview
 
 on:
-  push:
-    branches:
-      - main
   workflow_dispatch:
 
 permissions:
@@ -13,21 +13,13 @@ permissions:
 
 jobs:
   build-warp-dmg:
+    name: WarpOss.dmg (macos-latest fallback)
     runs-on: macos-latest
     timeout-minutes: 180
     steps:
       - uses: actions/checkout@v4
-      - name: Toolchain smoke
-        run: |
-          uname -sm
-          xcode-select -p
-          xcodebuild -version | head -2
-      - name: Install build deps (Homebrew)
-        run: brew install create-dmg protobuf
       - name: Build warp.dmg
-        env:
-          WARP_SKIP_COMMON_SKILLS_INSTALL: "1"
-        run: ./script/build_warp_macos_host.sh
+        run: ./script/ci_build_warp_dmg.sh
       - uses: actions/upload-artifact@v4
         with:
           name: warp-dmg

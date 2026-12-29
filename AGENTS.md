@@ -59,16 +59,18 @@ Turso-specific Blaze/DBOS notes: `turso/AGENTS.md`, `turso/docs/postgres/BLAZE.m
 
 ## macOS Warp DMG & Dagger — **Depot CI**
 
-We **rely on [Depot CI](https://depot.dev/docs/ci/overview)** for unsigned **`warp.dmg`** / `WarpOss.app` builds and for **`dagger check`** in CI. Workflows live under **`.depot/workflows/`** (not only `.github/workflows/`). GitHub Actions on `macos-latest` is a fallback when Depot is unavailable; do not add RWX or remote Mac VM paths for dmg builds.
+We **rely on [Depot CI](https://depot.dev/docs/ci/overview)** for unsigned **`warp.dmg`** / `WarpOss.app` builds and for **`dagger check`**. One pipeline — **`warp-dagger-depot`** — is duplicated in **`.github/workflows/`** and **`.depot/workflows/`** (keep in sync); both call **`script/ci_dagger_check.sh`** then **`script/ci_build_warp_dmg.sh`**. Do not add RWX or remote Mac VM paths for dmg builds.
 
-| Workflow (Depot CI) | Purpose |
+| Workflow | Purpose |
 | --- | --- |
-| [`.depot/workflows/warp-dagger-depot.yml`](.depot/workflows/warp-dagger-depot.yml) | **`dagger check`** on `depot-ubuntu-24.04-4` (install CLI via `./script/install_dagger_gha.sh`) → **`build-warp-dmg`** on `depot-macos-26` |
-| [`.depot/workflows/warp-macos-preview.yml`](.depot/workflows/warp-macos-preview.yml) | Dmg only on `depot-macos-latest` (no Dagger job) |
+| [`.depot/workflows/warp-dagger-depot.yml`](.depot/workflows/warp-dagger-depot.yml) | Depot CI: `depot ci run --workflow …` |
+| [`.github/workflows/warp-dagger-depot.yml`](.github/workflows/warp-dagger-depot.yml) | Same jobs on `push` / `workflow_dispatch` |
 
-**Docs:** [`docs/dagger-depot.md`](docs/dagger-depot.md) (Depot + Dagger), [`docs/dagger-macos-build.md`](docs/dagger-macos-build.md) (host script, legacy GHA).
+Optional repo variables: **`WARP_CI_LINUX_RUNNER`** (default `depot-ubuntu-24.04-4`; org may set `…,dagger=1.0.0` for Depot’s Dagger sidecar), **`WARP_CI_MACOS_RUNNER`** (default `depot-macos-26`).
 
-**Dagger module:** `warp-macos` (`dagger.toml`) — `dagger check --warp-macos` validates workspace layout on Linux; the real bundle runs on **macOS** via `./script/build_warp_macos_host.sh` → `.context/out/warp.dmg`.
+**Docs:** [`docs/dagger-depot.md`](docs/dagger-depot.md), [`docs/dagger-macos-build.md`](docs/dagger-macos-build.md).
+
+**Dagger module:** `warp-macos` (`dagger.toml`) — `dagger check` / `dagger check --warp-macos` runs `workspaceLayout` on Linux; the Xcode bundle is **macOS-only** via `build_warp_macos_host.sh` → `.context/out/warp.dmg`.
 
 **Agents / developers:**
 
@@ -76,8 +78,9 @@ We **rely on [Depot CI](https://depot.dev/docs/ci/overview)** for unsigned **`wa
 brew install depot/tap/depot && depot login   # once; GitHub Code Access app on elviskahoro/warp-agent
 depot ci run --workflow .depot/workflows/warp-dagger-depot.yml --follow
 depot ci artifacts list <run-id> -o json      # download warp-dmg after success
+gh run download -R elviskahoro/warp-agent <run-id> -n warp-dmg   # GitHub Actions artifact
 ```
 
-Migrate or refresh Depot workflows from GHA: `depot ci migrate workflows`. **Org-only:** [`.github/workflows/warp-dagger-depot.yml`](.github/workflows/warp-dagger-depot.yml) uses Depot GHA runners with `runs-on: …,dagger=1.0.0` ([Dagger ❤️ Depot](https://dagger.io/blog/dagger-and-depot/)); personal repos use Depot CI instead.
+Refresh Depot copy: `cp .github/workflows/warp-dagger-depot.yml .depot/workflows/` or `depot ci migrate workflows`. Legacy dmg-only fallback: **`warp-macos-preview`** (`workflow_dispatch`, `macos-latest`).
 
 **Local Mac (no Depot):** `./script/build_warp_macos.sh` → optional `dagger check` + `./script/build_warp_macos_host.sh`.
