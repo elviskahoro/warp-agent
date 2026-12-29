@@ -27,6 +27,9 @@ fi
 echo "Installing cargo-bundle..."
 ./script/install_cargo_bundle
 
+echo "Installing cargo-about (third-party licenses in bundle)..."
+./script/install_cargo_release_deps --no-build-deps
+
 ARCH="$(uname -m)"
 case "$ARCH" in
   arm64) BUNDLE_ARCH=aarch64 ;;
