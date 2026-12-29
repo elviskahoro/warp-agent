@@ -14,12 +14,17 @@ permissions:
 
 jobs:
   dagger-check:
-    name: dagger check (Depot engine)
-    runs-on: depot-ubuntu-24.04-4,dagger=1.0.0
+    name: dagger check
+  # depot-ubuntu-24.04-4,dagger=1.0.0 is GHA-only (sidecar engine). Depot CI installs the CLI below.
+    runs-on: depot-ubuntu-24.04-4
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+      - name: Install Dagger CLI
+        run: ./script/install_dagger_gha.sh
       - name: dagger check
+        env:
+          PATH: ${{ github.workspace }}/.context/bin:${{ env.PATH }}
         run: dagger check
 
   build-warp-dmg:
