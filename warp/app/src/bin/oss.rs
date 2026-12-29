@@ -8,19 +8,18 @@ use warp_core::channel::{Channel, ChannelConfig, ChannelState, OzConfig, WarpSer
 
 // Simple wrapper around warp::run() for Warp OSS builds.
 fn main() -> Result<()> {
-    let mut state = ChannelState::new(
-        Channel::Oss,
-        ChannelConfig {
-            app_id: AppId::new("dev", "warp", "WarpOss"),
-            logfile_name: "warp-oss.log".into(),
-            server_config: WarpServerConfig::production(),
-            oz_config: OzConfig::production(),
-            telemetry_config: None,
-            crash_reporting_config: None,
-            autoupdate_config: None,
-            mcp_static_config: None,
-        },
-    );
+    let mut config = ChannelConfig {
+        app_id: AppId::new("dev", "warp", "WarpOss"),
+        logfile_name: "warp-oss.log".into(),
+        server_config: WarpServerConfig::production(),
+        oz_config: OzConfig::production(),
+        telemetry_config: None,
+        crash_reporting_config: None,
+        autoupdate_config: None,
+        mcp_static_config: None,
+    };
+    ChannelState::apply_embedded_warp_stack_to_config(&mut config);
+    let mut state = ChannelState::new(Channel::Oss, config);
     if cfg!(debug_assertions) {
         state = state.with_additional_features(warp_features::DEBUG_FLAGS);
     }

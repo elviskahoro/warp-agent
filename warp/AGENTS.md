@@ -29,7 +29,8 @@ WARP_EMBEDDED=1 SERVER_ROOT_URL=http://127.0.0.1:8080 WS_SERVER_URL=ws://127.0.0
 ```
 
 Environment variables:
-- `WARP_EMBEDDED=1` — baked-in localhost server + RTC + session-sharing URLs (`warp_core` OSS channel)
+- `WARP_EMBEDDED=1` — baked-in localhost server + RTC + session-sharing URLs (`warp_core` OSS channel); also installs a logged-in local user so Warp Drive, workflows, and agent mode work without Firebase login
+- `WARP_SERVER_TOKEN` — bearer token for the embedded gateway (must match the server; default in `run_embedded_stack.sh` / `run_warp_embedded.sh`: `dev-embedded-token`)
 - `SERVER_ROOT_URL` - HTTP endpoint (default: `http://localhost:8080`)
 - `WS_SERVER_URL` - WebSocket endpoint (default: `ws://localhost:8080/graphql/v2`)
 

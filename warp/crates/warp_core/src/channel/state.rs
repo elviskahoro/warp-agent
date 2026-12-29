@@ -48,17 +48,7 @@ impl ChannelState {
             crash_reporting_config: None,
             mcp_static_config: None,
         };
-        if std::env::var("WARP_EMBEDDED").ok().as_deref() == Some("1") {
-            let root = std::env::var("SERVER_ROOT_URL")
-                .unwrap_or_else(|_| "http://127.0.0.1:8080".into());
-            let ws = std::env::var("WS_SERVER_URL")
-                .unwrap_or_else(|_| "ws://127.0.0.1:8080/graphql/v2".into());
-            let sessions = std::env::var("SESSION_SHARING_SERVER_URL")
-                .unwrap_or_else(|_| format!("ws://127.0.0.1:{}", std::env::var("WARP_WS_PORT").unwrap_or_else(|_| "8082".into())));
-            config.server_config.server_root_url = root.into();
-            config.server_config.rtc_server_url = ws.into();
-            config.server_config.session_sharing_server_url = Some(sessions.into());
-        }
+        Self::apply_embedded_warp_stack_to_config(&mut config);
         Self {
             channel,
             additional_features: Default::default(),
@@ -182,6 +172,35 @@ impl ChannelState {
             .iter()
             .cloned()
             .collect()
+    }
+
+    /// True when the client targets the in-repo embedded warp-server stack
+    /// (compile-time `embedded_warp_stack` feature and/or `WARP_EMBEDDED=1`).
+    pub fn is_embedded_warp_stack() -> bool {
+        if cfg!(feature = "embedded_warp_stack") {
+            return true;
+        }
+        std::env::var("WARP_EMBEDDED").ok().as_deref() == Some("1")
+    }
+
+    /// Point server/RTC/session-sharing URLs at the local embedded stack.
+    pub fn apply_embedded_warp_stack_to_config(config: &mut ChannelConfig) {
+        if !Self::is_embedded_warp_stack() {
+            return;
+        }
+        let root = std::env::var("SERVER_ROOT_URL")
+            .unwrap_or_else(|_| "http://127.0.0.1:8080".into());
+        let ws = std::env::var("WS_SERVER_URL")
+            .unwrap_or_else(|_| "ws://127.0.0.1:8080/graphql/v2".into());
+        let sessions = std::env::var("SESSION_SHARING_SERVER_URL").unwrap_or_else(|_| {
+            format!(
+                "ws://127.0.0.1:{}",
+                std::env::var("WARP_WS_PORT").unwrap_or_else(|_| "8082".into())
+            )
+        });
+        config.server_config.server_root_url = root.into();
+        config.server_config.rtc_server_url = ws.into();
+        config.server_config.session_sharing_server_url = Some(sessions.into());
     }
 
     pub fn debug_str() -> String {

@@ -17,7 +17,7 @@ Separate processes: `cargo run -p warp-core` and `CORE_URL=http://127.0.0.1:8081
 ```bash
 ./script/check_rust_server.sh        # smoke stack + embedded warp-server + GraphQL + unit tests
 ./script/run_embedded_stack.sh       # one process: tursopg + DBOS + gateway + core
-./script/run_warp_embedded.sh        # Warp OSS client (fast_dev) against embedded server
+./script/run_warp_embedded.sh        # Warp OSS client (fast_dev + WARP_EMBEDDED + token) against embedded server
 ./script/smoke_graphql.sh
 cargo test -p warp-core --lib
 cargo test -p warp-gateway
@@ -27,7 +27,7 @@ cargo build --manifest-path server/Cargo.toml   # full embedded binary
 
 ## Environment
 
-Same as the old mojo-warp-server + Strawberry gateway: `WARP_SERVER_TOKEN`, `WARP_DATA_DIR`, `WARP_RWX_*`, `WARP_PUBLIC_URL`, `WARP_WS_PORT`, `CORE_URL` (gateway → core).
+Same as the old mojo-warp-server + Strawberry gateway: `WARP_SERVER_TOKEN`, `WARP_DATA_DIR`, `WARP_RWX_*`, `WARP_PUBLIC_URL`, `WARP_WS_PORT`, `CORE_URL` (gateway → core). Set **`WARP_EMBEDDED=1`** and the same **`WARP_SERVER_TOKEN`** on the OSS client so it skips Firebase login but still enables Warp Drive, workflows, and agent mode against the local gateway.
 
 ## GraphQL (warp-gateway) — full embedded surface
 
@@ -52,8 +52,10 @@ Smoke tests (`gateway/src/graphql_smoke.rs`) run all root queries, all root muta
 
 - **Agent runs** persist in `warp_agent_runs` (tursopg via sqlx); terminal states fire a DBOS `warp_run_checkpoint` workflow.
 - **Warp-only `warp-core`** (without `warp-server`) still uses file-backed `WARP_DATA_DIR` unless `WARP_DATABASE_URL` is set.
+- **Warp Drive** persists in `WARP_DATA_DIR/drive_objects.json` on the gateway: workflows, folders, notebooks, and generic-string objects (including **env-var collections** as `JsonEnvVarCollection`). Create/update mutations for those types are wired; `updatedCloudObjects` merges the store with built-in cloud-environment fixtures.
 
 ## Not yet (outside GraphQL surface)
 
-- Production Warp Cloud business logic inside individual mutations (embedded responses are structurally valid defaults + fixtures, not durable Warp Drive / billing state)
+- Trash/delete/move, workflow enums, MCP gallery objects, and other Drive mutations not yet mapped to the local store
+- Production Warp Cloud business logic for mutations that still return SDL defaults
 - Dagger + DBOS local dispatch on by default; set `WARP_DISPATCH_MODE=rwx` for cloud (`docs/agent-dispatch.md`)
