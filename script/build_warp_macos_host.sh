@@ -24,6 +24,9 @@ if ! command -v create-dmg >/dev/null 2>&1; then
   exit 1
 fi
 
+echo "Installing cargo-bundle..."
+./script/install_cargo_bundle
+
 ARCH="$(uname -m)"
 case "$ARCH" in
   arm64) BUNDLE_ARCH=aarch64 ;;
