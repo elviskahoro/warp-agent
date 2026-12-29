@@ -9,3 +9,7 @@ git submodule update --remote vendors/agent-frameworks
 
 Frameworks: `goose`, `pi`, `Codewhale`, `jcode`, `openwarp`, `amazon-q-developer-cli`,
 `ante`, `thClaws`, `alphacode`, `octomind`, `aichat`, `gascity`, `adk-python`.
+
+Licenses (MIT / Apache-2.0 / AGPL for `openwarp`) and copy guidance:
+[`LICENSES.md`](LICENSES.md). CI/local check:
+`../../script/check_agent_framework_licenses.sh` (after submodule init).
