@@ -10,6 +10,10 @@ product ideas I care about, not something Warp the company ships or endorses.
 competing with it. There is **no** hosted service here — just source and builds
 you run yourself if you want to explore the same hypotheses.
 
+I also maintain a fork of Turso and of DBOS's Rust SDK in this monorepo
+(`turso/`, `dbos-rust/`) to unlock the durability and embedded-Postgres
+affordances I'm ideating on here.
+
 ## What I'm building toward
 
 Most coding-agent stacks today meet the model through **TUI harnesses** —
