@@ -1,7 +1,3 @@
-# Depot CI — must match .github/workflows/warp-dagger-depot.yml
-# Refresh: cp .github/workflows/warp-dagger-depot.yml .depot/workflows/warp-dagger-depot.yml
-#          (or depot ci migrate workflows)
-
 # Canonical Warp CI: Dagger (warp-macos) + unsigned warp.dmg on macOS.
 #
 # Same workflow runs via:
@@ -35,6 +31,13 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+      - name: Cache Dagger CLI
+        uses: actions/cache@v4
+        with:
+          path: .context/bin
+          key: ${{ runner.os }}-dagger-cli-${{ hashFiles('script/install_dagger_gha.sh') }}
+          restore-keys: |
+            ${{ runner.os }}-dagger-cli-
       - name: dagger check
         run: ./script/ci_dagger_check.sh
 
@@ -45,6 +48,16 @@ jobs:
     timeout-minutes: 180
     steps:
       - uses: actions/checkout@v4
+      - name: Cache Cargo registry and warp build
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            warp/target
+          key: ${{ runner.os }}-warp-oss-cargo-${{ hashFiles('Cargo.lock', 'warp/Cargo.lock', 'warp/rust-toolchain.toml') }}
+          restore-keys: |
+            ${{ runner.os }}-warp-oss-cargo-
       - name: Build warp.dmg
         run: ./script/ci_build_warp_dmg.sh
       - uses: actions/upload-artifact@v4

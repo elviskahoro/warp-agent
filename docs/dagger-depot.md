@@ -18,6 +18,17 @@ Keep both files identical (refresh: `cp .github/workflows/warp-dagger-depot.yml 
 
 The macOS bundle uses Xcode / `cargo bundle` on the host; it does not run inside the Linux Dagger engine.
 
+## Caching (`actions/cache@v4`)
+
+Depot CI runs the same workflow YAML as GitHub Actions, including cache steps:
+
+| Job | Paths | Cache key inputs |
+|-----|--------|------------------|
+| **dagger-check** | `.context/bin` (Dagger CLI install) | `script/install_dagger_gha.sh` |
+| **build-warp-dmg** | `~/.cargo/registry`, `~/.cargo/git`, `warp/target` | `Cargo.lock`, `warp/Cargo.lock`, `warp/rust-toolchain.toml` |
+
+First run on a new lockfile/toolchain is a cold build; later runs on the same branch restore prior artifacts when the primary key matches, or partial registry/target data via `restore-keys`.
+
 ## Runner labels (optional)
 
 GitHub repository **variables** override defaults without forking the workflow:
