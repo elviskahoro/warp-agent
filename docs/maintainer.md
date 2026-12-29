@@ -81,3 +81,22 @@ Further reading:
 - `./script/check_agent_framework_licenses.sh` (after submodule init)
 
 `CORE_URL` (or legacy `MOJO_URL`) points the gateway at `warp-core`.
+
+## DBOS fork ↔ upstream (Conductor + RWX)
+
+Fork on GitHub: [elviskahoro/dbos-transact-rust](https://github.com/elviskahoro/dbos-transact-rust).
+Subtree in this repo: `dbos-rust/`.
+
+Open a Conductor workspace on the fork to merge
+[dbos-inc/dbos-transact-rust](https://github.com/dbos-inc/dbos-transact-rust) `main`:
+
+```bash
+export RWX_ACCESS_TOKEN=...   # org token with access to this repo
+rwx run .rwx/dbos-upstream-sync.yml --wait              # dry-run
+rwx run .rwx/dbos-upstream-sync.yml --init run=1 --wait # creates workspace
+```
+
+Requires RWX secret `CONDUCTOR_API_KEY` (same as
+[oss-hq dispatch-issues](https://github.com/elviskahoro/oss-hq/blob/main/.rwx/dispatch-issues.yml)).
+Dagger entrypoint: `ci/main.py dbos-upstream-sync` (see [`ci/README.md`](../ci/README.md)).
+Prompt: [`prompts/dbos-upstream-sync.md`](../prompts/dbos-upstream-sync.md).
