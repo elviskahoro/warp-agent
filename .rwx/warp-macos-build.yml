@@ -29,9 +29,9 @@ tasks:
     run: |
       set -euo pipefail
       REF='${{ init.commit-sha }}'
-      REPO="https://github.com/elviskahoro/warp-agent.git"
+      REPO="https://github.com/SanhedrinTech/warp-agent.git"
       if [ -n "${GITHUB_TOKEN:-}" ]; then
-        REPO="https://x-access-token:${GITHUB_TOKEN}@github.com/elviskahoro/warp-agent.git"
+        REPO="https://x-access-token:${GITHUB_TOKEN}@github.com/SanhedrinTech/warp-agent.git"
       fi
       git clone --depth 1 "$REPO" "$RWX_WORKSPACE_DIR/src"
       cd "$RWX_WORKSPACE_DIR/src"

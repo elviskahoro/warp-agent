@@ -60,7 +60,7 @@ tasks:
     call: git/clone 2.5.0
     with:
       preserve-git-dir: true
-      repository: https://github.com/elviskahoro/warp-agent.git
+      repository: https://github.com/SanhedrinTech/warp-agent.git
       ref: ${{ init.commit-sha }}
       github-token: ${{ github.token }}
 
