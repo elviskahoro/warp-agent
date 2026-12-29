@@ -24,14 +24,8 @@ if [[ $# -lt 1 ]]; then
   exit 2
 fi
 
-if [[ -z "${RWX_ACCESS_TOKEN:-}" ]]; then
-  if [[ -n "${RWX_ACCESS_TOKEN_ELVISKAHORO:-}" ]]; then
-    export RWX_ACCESS_TOKEN="$RWX_ACCESS_TOKEN_ELVISKAHORO"
-  else
-    echo "Set RWX_ACCESS_TOKEN (or RWX_ACCESS_TOKEN_ELVISKAHORO in Conductor cloud env)." >&2
-    exit 1
-  fi
-fi
+# shellcheck source=script/rwx_token.sh
+source "$SCRIPT_DIR/rwx_token.sh"
 
 cd "$REPO_ROOT"
 SANDBOX_CONFIG="$REPO_ROOT/.rwx/sandbox.yml"

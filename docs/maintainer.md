@@ -91,7 +91,7 @@ Open a Conductor workspace on the fork to merge
 [dbos-inc/dbos-transact-rust](https://github.com/dbos-inc/dbos-transact-rust) `main`:
 
 ```bash
-export RWX_ACCESS_TOKEN=...   # org token with access to this repo
+source "$(git rev-parse --show-toplevel)/script/rwx_token.sh"  # Conductor: RWX_ACCESS_TOKEN_ELVISKAHORO → RWX_ACCESS_TOKEN
 rwx run .rwx/dbos-upstream-sync.yml --wait              # dry-run
 rwx run .rwx/dbos-upstream-sync.yml --init run=1 --wait # creates workspace
 ```

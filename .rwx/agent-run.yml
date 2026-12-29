@@ -1,7 +1,7 @@
 # Warp agent dispatch: RWX sandbox wraps the shared Dagger flow (`warp-agent-dispatch`).
 #
 # Smoke (unpushed OK — `rwx run` uploads a git patch):
-#   export RWX_ACCESS_TOKEN=...
+#   source script/rwx_token.sh   # Conductor: RWX_ACCESS_TOKEN_ELVISKAHORO
 #   ./script/smoke_rwx_agent_dispatch.sh
 #
 # Production dispatch (remote ref must contain this file):

@@ -48,7 +48,7 @@ cargo build --manifest-path warp-dispatch-flow/Cargo.toml -p warp-agent-dispatch
 `.rwx/agent-run.yml` defines dispatch key `agent-run` (same params as `RwxDispatcher`) and a CLI target for local iteration:
 
 ```bash
-export RWX_ACCESS_TOKEN=...
+source script/rwx_token.sh   # Conductor cloud: uses RWX_ACCESS_TOKEN_ELVISKAHORO
 ./script/smoke_rwx_agent_dispatch.sh
 ```
 

@@ -1,6 +1,6 @@
 # RWX sandbox for the warp-agent monorepo (Blaze needs Landlock; Conductor microVMs often lack it).
 #
-#   export RWX_ACCESS_TOKEN="${RWX_ACCESS_TOKEN_ELVISKAHORO}"
+#   source script/rwx_token.sh   # maps RWX_ACCESS_TOKEN_ELVISKAHORO → RWX_ACCESS_TOKEN
 #   rwx sandbox push
 #   rwx sandbox exec -- bash -lc 'cd "$RWX_WORKSPACE_DIR/warp" && blaze check crates/fuzzy_match'
 #

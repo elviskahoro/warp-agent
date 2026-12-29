@@ -5,13 +5,8 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 export PATH="${HOME}/.cargo/bin:${PATH}"
 cd "$ROOT"
 
-if [ -z "${RWX_ACCESS_TOKEN:-}" ] && [ -n "${RWX_ACCESS_TOKEN_ELVISKAHORO:-}" ]; then
-  export RWX_ACCESS_TOKEN="$RWX_ACCESS_TOKEN_ELVISKAHORO"
-fi
-if [ -z "${RWX_ACCESS_TOKEN:-}" ]; then
-  echo "Set RWX_ACCESS_TOKEN (or RWX_ACCESS_TOKEN_ELVISKAHORO)" >&2
-  exit 1
-fi
+# shellcheck source=script/rwx_token.sh
+source "$ROOT/script/rwx_token.sh"
 
 command -v rwx >/dev/null || { echo "rwx CLI not found" >&2; exit 1; }
 

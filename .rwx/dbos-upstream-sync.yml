@@ -1,7 +1,7 @@
 # Dagger pipeline (oss-hq dispatch-issues pattern): open a Conductor workspace on
 # elviskahoro/dbos-transact-rust to merge upstream DBOS.
 #
-# Dry-run by default. Create for real:
+# Dry-run by default. Create for real (source script/rwx_token.sh in Conductor cloud first):
 #   rwx run .rwx/dbos-upstream-sync.yml --init run=1 --wait
 #
 # RWX secret: CONDUCTOR_API_KEY. Prompt: prompts/dbos-upstream-sync.md

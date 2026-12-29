@@ -24,6 +24,14 @@ Skill for agents: **`dbos-turso-compat-check`** (`.agents/skills/dbos-turso-comp
 
 Installed in `.agents/skills/` (from `rwx-cloud/skills`, pinned in `skills-lock.json`): `rwx`, `migrate-from-gha`, `review-gha-migration`. Read **`rwx`** before editing anything under `.rwx/`; run `rwx lint` on every config change. Agent dispatch and Blaze sandboxes: `docs/agent-dispatch.md`, `.rwx/sandbox.yml`, `.rwx/agent-run.yml`.
 
+**RWX auth in Conductor cloud:** the `elviskahoro` org PAT is injected as **`RWX_ACCESS_TOKEN_ELVISKAHORO`** (the `rwx` CLI only reads **`RWX_ACCESS_TOKEN`**). Before any `rwx` command:
+
+```bash
+source "$(git rev-parse --show-toplevel)/script/rwx_token.sh"
+```
+
+(`script/blaze_rwx_exec` and `script/smoke_rwx_agent_dispatch.sh` source this automatically.)
+
 Refresh with `npx skills@1.5.6 update -p -y` (or `npx skills@1.5.6 add rwx-cloud/skills --skill rwx --skill migrate-from-gha --skill review-gha-migration -y`).
 
 ## Blaze dev loop
@@ -37,7 +45,7 @@ Refresh with `npx skills@1.5.6 update -p -y` (or `npx skills@1.5.6 add rwx-cloud
 | `./script/blaze-gateway` | Blaze on `gateway/` (no warp `[patch]` deps; partial check ok, `cargo build -p warp-gateway` for full CI) |
 | `./script/test_blaze_setup.py` | Offline invariants (vendored `warp-workflows`, wrappers) |
 
-**Conductor / Vercel microVM:** hosts often lack **Landlock**, so Blaze refuses build scripts (`GapLandlock`). `./script/blaze` and `./script/blaze-tursopg` detect that and run the same argv in the **RWX** sandbox (`.rwx/sandbox.yml`, `script/blaze_rwx_exec`). Set `RWX_ACCESS_TOKEN` or use org env `RWX_ACCESS_TOKEN_ELVISKAHORO`. Force local Blaze (will fail here) with `BLAZE_FORCE_LOCAL=1`.
+**Conductor / Vercel microVM:** hosts often lack **Landlock**, so Blaze refuses build scripts (`GapLandlock`). `./script/blaze` and `./script/blaze-tursopg` detect that and run the same argv in the **RWX** sandbox (`.rwx/sandbox.yml`, `script/blaze_rwx_exec`). Force local Blaze (will fail here) with `BLAZE_FORCE_LOCAL=1`.
 
 **cargo** remains the default for presubmit (clippy, fmt, nextest), release bundles, and `--features` builds.
 
