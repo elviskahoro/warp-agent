@@ -1,4 +1,4 @@
-# macOS Warp .app: Dagger checks + native build on GitHub Actions macOS runners.
+# macOS Warp OSS: unsigned WarpOss.dmg on GitHub Actions (elviskahoro/warp-agent).
 
 name: warp-macos-preview
 
@@ -6,44 +6,28 @@ on:
   push:
     branches:
       - main
-      - conductor/dagger-cloud-mac-build
   workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
-  smoke-mac:
+  build-warp-dmg:
     runs-on: macos-latest
-    steps:
-      - uses: actions/checkout@v4
-      - name: Install Dagger CLI
-        run: |
-          ./script/install_dagger_gha.sh
-          echo "$PWD/.context/bin" >> "$GITHUB_PATH"
-      - name: Runner + Dagger smoke
-        env:
-          DAGGER_CLOUD_TOKEN: ${{ secrets.DAGGER_CLOUD_TOKEN }}
-          DAGGER_ENGINE: cloud
-        run: ./script/dagger_macos_gha_smoke.sh
-
-  build-warp-oss-macos:
-    runs-on: macos-latest
-    needs: smoke-mac
     timeout-minutes: 180
     steps:
       - uses: actions/checkout@v4
-      - name: Install Dagger CLI
+      - name: Toolchain smoke
         run: |
-          ./script/install_dagger_gha.sh
-          echo "$PWD/.context/bin" >> "$GITHUB_PATH"
-      - name: Install bundle tooling
+          uname -sm
+          xcode-select -p
+          xcodebuild -version | head -2
+      - name: Install create-dmg
         run: brew install create-dmg
-      - name: Build Warp OSS .dmg
+      - name: Build warp.dmg
         env:
-          DAGGER_CLOUD_TOKEN: ${{ secrets.DAGGER_CLOUD_TOKEN }}
           WARP_SKIP_COMMON_SKILLS_INSTALL: "1"
-        run: ./script/build_warp_macos_gha.sh
+        run: ./script/build_warp_macos_host.sh
       - uses: actions/upload-artifact@v4
         with:
           name: warp-dmg

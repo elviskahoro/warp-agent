@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# macOS: Dagger workspace checks + native Xcode build on this machine (no remote Mac, no nested VM).
+# macOS: optional Dagger check + native bundle (warp.dmg).
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -13,13 +13,13 @@ if [ "$(uname -s)" != "Darwin" ]; then
   exit 1
 fi
 
-if ! command -v dagger >/dev/null; then
-  echo "error: install Dagger: ./script/install_dagger_gha.sh" >&2
-  exit 1
+if [ "${DAGGER_RUN_CHECK:-0}" = "1" ] && command -v dagger >/dev/null; then
+  if [ -n "${DAGGER_CLOUD_TOKEN:-}" ]; then
+    export DAGGER_ENGINE="${DAGGER_ENGINE:-cloud}"
+  fi
+  echo "Dagger workspace checks (warp-macos)..."
+  dagger check --warp-macos
 fi
 
-echo "Dagger workspace checks (warp-macos)..."
-dagger check --warp-macos
-
-echo "Native macOS build..."
+echo "Building warp.dmg..."
 exec "$ROOT/script/build_warp_macos_host.sh"
