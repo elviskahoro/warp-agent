@@ -14,7 +14,7 @@ permissions:
 
 jobs:
   smoke-mac:
-    runs-on: macos-15
+    runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
       - name: Install Dagger CLI
@@ -27,7 +27,7 @@ jobs:
         run: ./script/dagger_macos_gha_smoke.sh
 
   build-warp-oss-macos:
-    runs-on: macos-15
+    runs-on: macos-latest
     needs: smoke-mac
     timeout-minutes: 180
     steps:
