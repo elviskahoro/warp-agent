@@ -20,6 +20,17 @@ use super::user::{
     AnonymousUserType, FirebaseAuthTokens, PersonalObjectLimits, PrincipalType, User,
 };
 
+fn embedded_stack_user() -> User {
+    User {
+        personal_object_limits: Some(PersonalObjectLimits {
+            env_var_limit: 10_000,
+            notebook_limit: 10_000,
+            workflow_limit: 10_000,
+        }),
+        ..User::test()
+    }
+}
+
 const ANONYMOUS_USER_NOTIFICATION_BLOCK_TIMER: Duration = Duration::days(7);
 
 /// Describes what persistence action to take based on the current auth state.
@@ -112,12 +123,17 @@ impl AuthState {
     }
 
     /// Creates and initializes auth state. Checks, in order:
-    /// 1. Test user (test/integration/skip_login builds)
-    /// 2. WARP_USER_SECRET environment variable
-    /// 3. Persisted user from secure storage
+    /// 1. Embedded warp-server stack (`WARP_EMBEDDED=1` + bearer token)
+    /// 2. Test user (test/integration/skip_login builds)
+    /// 3. WARP_USER_SECRET environment variable
+    /// 4. Persisted user from secure storage
     #[cfg_attr(target_family = "wasm", allow(dead_code))]
     pub fn initialize(ctx: &AppContext) -> Self {
         let state = Self::new(ctx);
+
+        if Self::apply_embedded_warp_stack_auth(&state) {
+            return state;
+        }
 
         if Self::should_use_test_user() {
             state.set_user(Some(User::test()));
@@ -187,8 +203,24 @@ impl AuthState {
     }
 
     fn should_use_test_user() -> bool {
-        cfg!(any(test, feature = "skip_login", feature = "test-util"))
-            || ChannelState::channel() == Channel::Integration
+        (cfg!(any(test, feature = "skip_login", feature = "test-util"))
+            || ChannelState::channel() == Channel::Integration)
+            && !ChannelState::is_embedded_warp_stack()
+    }
+
+    /// Installs a logged-in local user and gateway bearer credentials for the
+    /// embedded warp-server stack so OSS builds can use Warp Drive, workflows,
+    /// and agent mode without Firebase login.
+    fn apply_embedded_warp_stack_auth(state: &AuthState) -> bool {
+        if !ChannelState::is_embedded_warp_stack() {
+            return false;
+        }
+        let token = std::env::var("WARP_SERVER_TOKEN").unwrap_or_else(|_| {
+            "dev-embedded-token".into()
+        });
+        state.set_user(Some(embedded_stack_user()));
+        state.set_credentials(Some(Credentials::Bearer(token)));
+        true
     }
 
     /// Determines the appropriate persistence action based on the current auth state.

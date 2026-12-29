@@ -2,6 +2,7 @@
 
 pub mod api;
 pub mod auth;
+mod drive_store;
 pub mod environments;
 pub mod events;
 pub mod graphql;

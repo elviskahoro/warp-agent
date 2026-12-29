@@ -322,6 +322,7 @@ pub fn updated_cloud_objects() -> Result<Value, async_graphql::Error> {
         Value::from("UpdatedCloudObjectsOutput"),
     );
     out.insert(Name::new("genericStringObjects"), Value::List(objects));
+    crate::drive_store::append_drive_objects(&mut out);
     let mut deleted = IndexMap::new();
     deleted.insert(Name::new("folderUids"), Value::List(vec![]));
     deleted.insert(Name::new("genericStringObjectUids"), Value::List(vec![]));

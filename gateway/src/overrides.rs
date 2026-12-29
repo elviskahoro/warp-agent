@@ -74,6 +74,17 @@ pub async fn resolve_override(
         "RootMutation.updateAgentTask" => {
             Ok(Some(mutation_response("UpdateAgentTaskOutput")))
         }
+        "RootMutation.createWorkflow" => Ok(Some(crate::drive_store::create_workflow(resolver)?)),
+        "RootMutation.updateWorkflow" => Ok(Some(crate::drive_store::update_workflow(resolver)?)),
+        "RootMutation.createFolder" => Ok(Some(crate::drive_store::create_folder(resolver)?)),
+        "RootMutation.createNotebook" => Ok(Some(crate::drive_store::create_notebook(resolver)?)),
+        "RootMutation.updateNotebook" => Ok(Some(crate::drive_store::update_notebook(resolver)?)),
+        "RootMutation.createGenericStringObject" => Ok(Some(
+            crate::drive_store::create_generic_string_object(resolver)?,
+        )),
+        "RootMutation.updateGenericStringObject" => Ok(Some(
+            crate::drive_store::update_generic_string_object(resolver)?,
+        )),
         "RootMutation.createAgentTask" => {
             let prompt = graphql_embedded::input_string(resolver, "input", "prompt")
                 .unwrap_or_else(|| "agent task".into());

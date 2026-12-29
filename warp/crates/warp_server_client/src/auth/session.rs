@@ -239,13 +239,13 @@ impl AuthSession {
     }
 
     pub async fn get_or_refresh_access_token(&self) -> Result<AuthToken> {
-        if cfg!(feature = "skip_login") {
-            bail!("skip_login enabled; failing all authenticated requests");
-        }
-
         let Some(credentials) = self.auth_state.credentials() else {
             bail!("missing authentication credentials");
         };
+
+        if cfg!(feature = "skip_login") && !matches!(credentials, Credentials::Bearer(_)) {
+            bail!("skip_login enabled; failing all authenticated requests");
+        }
 
         match credentials {
             Credentials::ApiKey { key, .. } => Ok(AuthToken::ApiKey(key)),

@@ -9,7 +9,7 @@ if [ "$(uname -s)" != "Darwin" ]; then
 fi
 
 export PATH="${HOME}/.cargo/bin:${PATH}"
-FEATURES="${WARP_BUILD_FEATURES:-fast_dev}"
+FEATURES="${WARP_BUILD_FEATURES:-fast_dev,embedded_warp_stack}"
 OUT_DMG="${WARP_MACOS_DMG_ARTIFACT:-$ROOT/.context/out/warp.dmg}"
 OUT_TAR="${WARP_MACOS_ARTIFACT:-$ROOT/.context/out/warp-oss-macos.tar.gz}"
 

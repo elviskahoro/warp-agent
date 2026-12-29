@@ -13,7 +13,7 @@ use uuid::Uuid;
 use crate::environments;
 use crate::graphql_fixtures::{self, EPOCH, object_metadata, object_permissions, space_owner};
 
-fn response_output(typename: &str, fields: IndexMap<Name, Value>) -> Value {
+pub(crate) fn response_output(typename: &str, fields: IndexMap<Name, Value>) -> Value {
     let mut out = fields;
     out.insert(Name::new("__typename"), Value::from(typename));
     if !out.contains_key(&Name::new("responseContext")) {
@@ -51,6 +51,32 @@ pub(crate) fn input_bool(resolver: &ResolverContext<'_>, input: &str, field: &st
     let root = resolver.args.get(input)?;
     let obj = root.object().ok()?;
     obj.get(field).and_then(|v| v.boolean().ok())
+}
+
+pub(crate) fn input_nested_string(
+    resolver: &ResolverContext<'_>,
+    input: &str,
+    nested: &str,
+    field: &str,
+) -> Option<String> {
+    let root = resolver.args.get(input)?.object().ok()?;
+    let nested_obj = root.get(&Name::new(nested))?.object().ok()?;
+    nested_obj
+        .get(&Name::new(field))
+        .and_then(|v| v.string().ok().map(str::to_string))
+}
+
+pub(crate) fn input_nested_enum_name(
+    resolver: &ResolverContext<'_>,
+    input: &str,
+    nested: &str,
+    field: &str,
+) -> Option<String> {
+    let root = resolver.args.get(input)?.object().ok()?;
+    let nested_obj = root.get(&Name::new(nested))?.object().ok()?;
+    nested_obj
+        .get(&Name::new(field))
+        .and_then(|v| v.enum_name().ok().map(|n| n.to_string()))
 }
 
 /// Map `RootQuery.<field>` / `RootMutation.<field>` to a minimal success union value.
@@ -279,6 +305,9 @@ fn task_id_from_parent(resolver: &ResolverContext<'_>) -> Option<String> {
 }
 
 pub fn cloud_object_output(uid: &str) -> Option<Value> {
+    if let Some(value) = crate::drive_store::cloud_object_by_uid(uid) {
+        return Some(value);
+    }
     let space = space_owner();
     for e in environments::environments() {
         if e.uid != uid {
