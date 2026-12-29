@@ -26,7 +26,7 @@ fi
 
 ARCH="$(uname -m)"
 case "$ARCH" in
-  arm64) BUNDLE_ARCH=arm64 ;;
+  arm64) BUNDLE_ARCH=aarch64 ;;
   x86_64) BUNDLE_ARCH=x86_64 ;;
   *) echo "error: unsupported mac arch: $ARCH" >&2; exit 1 ;;
 esac
