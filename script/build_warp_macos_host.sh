@@ -34,6 +34,8 @@ case "$ARCH" in
   *) echo "error: unsupported mac arch: $ARCH" >&2; exit 1 ;;
 esac
 
+rustup target add "${BUNDLE_ARCH}-apple-darwin"
+
 echo "Bundling Warp OSS (channel=oss, debug, arch=$BUNDLE_ARCH, features=$FEATURES)..."
 ./script/bundle \
   --channel oss \
