@@ -7,7 +7,7 @@ macOS builds run **on a Mac** (GitHub Actions `macos-15` or your machine). There
 Workflow: [`.github/workflows/warp-macos-preview.yml`](../.github/workflows/warp-macos-preview.yml) — [runs on GitHub](https://github.com/elviskahoro/warp-agent/actions/workflows/warp-macos-preview.yml)
 
 1. `dagger check --warp-macos` — module **`warp-macos`** (`workspaceLayout`)
-2. `./script/build_warp_macos_host.sh` — Warp `./script/run` + `.app` tarball
+2. `./script/build_warp_macos_host.sh` — `./script/bundle` → **`.context/out/warp.dmg`** (+ `.app` tarball)
 
 Optional secret **`DAGGER_CLOUD_TOKEN`** for Cloud traces on `dagger check`.
 

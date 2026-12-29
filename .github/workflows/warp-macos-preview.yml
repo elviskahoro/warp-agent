@@ -24,6 +24,7 @@ jobs:
       - name: Runner + Dagger smoke
         env:
           DAGGER_CLOUD_TOKEN: ${{ secrets.DAGGER_CLOUD_TOKEN }}
+          DAGGER_ENGINE: cloud
         run: ./script/dagger_macos_gha_smoke.sh
 
   build-warp-oss-macos:
@@ -36,10 +37,18 @@ jobs:
         run: |
           ./script/install_dagger_gha.sh
           echo "$PWD/.context/bin" >> "$GITHUB_PATH"
-      - name: Build Warp OSS .app tarball
+      - name: Install bundle tooling
+        run: brew install create-dmg
+      - name: Build Warp OSS .dmg
         env:
           DAGGER_CLOUD_TOKEN: ${{ secrets.DAGGER_CLOUD_TOKEN }}
+          WARP_SKIP_COMMON_SKILLS_INSTALL: "1"
         run: ./script/build_warp_macos_gha.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: warp-dmg
+          path: .context/out/warp.dmg
+          if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:
           name: warp-oss-macos
