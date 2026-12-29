@@ -6,6 +6,8 @@ macOS builds run **on a Mac** (GitHub Actions `macos-15` or your machine). There
 
 Workflow: [`.github/workflows/warp-macos-preview.yml`](../.github/workflows/warp-macos-preview.yml) — [runs on GitHub](https://github.com/elviskahoro/warp-agent/actions/workflows/warp-macos-preview.yml)
 
+**Org + Depot:** [Dagger on Depot](dagger-depot.md) → [`.github/workflows/warp-dagger-depot.yml`](../.github/workflows/warp-dagger-depot.yml) (`dagger check` on Depot’s engine, dmg on `depot-macos-26`).
+
 1. `dagger check --warp-macos` — module **`warp-macos`** (`workspaceLayout`)
 2. `./script/build_warp_macos_host.sh` — `./script/bundle` → **`.context/out/warp.dmg`** (+ `.app` tarball)
 
