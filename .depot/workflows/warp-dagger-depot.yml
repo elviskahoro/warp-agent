@@ -15,7 +15,6 @@ permissions:
 jobs:
   dagger-check:
     name: dagger check
-  # depot-ubuntu-24.04-4,dagger=1.0.0 is GHA-only (sidecar engine). Depot CI installs the CLI below.
     runs-on: depot-ubuntu-24.04-4
     timeout-minutes: 30
     steps:
