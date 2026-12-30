@@ -55,13 +55,12 @@ jobs:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
-            ~/.cargo/bin
             warp/target
-          # Per-run key suffix: identical keys from overlapping runs fail
-          # cache save ("another job may be creating this cache"), which
-          # left every run cold. Restore falls back to the newest entry
-          # with this prefix.
-          key: ${{ runner.os }}-warp-oss-cargo-${{ hashFiles('Cargo.lock', 'warp/Cargo.lock', 'warp/rust-toolchain.toml') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          # Deterministic lockfile key: push-triggered runs exact-hit this
+          # entry (~3.7 GB). Inline `depot ci run` invocations restore-miss
+          # and fail save ("Unable to reserve cache") due to cache scope,
+          # so judge cache health from push runs, not local runs.
+          key: ${{ runner.os }}-warp-oss-cargo-${{ hashFiles('Cargo.lock', 'warp/Cargo.lock', 'warp/rust-toolchain.toml') }}
           restore-keys: |
             ${{ runner.os }}-warp-oss-cargo-
       - name: Build warp.dmg
