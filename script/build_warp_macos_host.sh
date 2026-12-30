@@ -55,7 +55,31 @@ APP="$(find "$ROOT/warp/target" -path '*/bundle/osx/WarpOss.app' -type d 2>/dev/
 test -d "$APP"
 
 mkdir -p "$(dirname "$OUT_DMG")" "$(dirname "$OUT_TAR")"
-cp "$DMG_SRC" "$OUT_DMG"
+
+# Rebuild the dmg from the bundled app instead of shipping bundle's dmg
+# as-is: on Depot runners the create-dmg/Finder copy produced images whose
+# WarpOss.app/Contents/Resources was stripped to WarpOss.icns only (70 MB
+# warp-server sidecar + settings_schema.json + bundled skills missing,
+# while the tarball app was complete). Stage a clean copy, hdiutil-create,
+# then mount-verify the sidecar made it in.
+STAGE="$(mktemp -d)"
+trap 'rm -rf "$STAGE"' EXIT
+cp -R "$APP" "$STAGE/WarpOss.app"
+ln -s /Applications "$STAGE/Applications"
+hdiutil create -volname WarpOss -srcfolder "$STAGE" -fs APFS -format UDZO "$STAGE/WarpOss.dmg" >/dev/null
+cp "$STAGE/WarpOss.dmg" "$OUT_DMG"
+if [[ ",$FEATURES," == *",embedded_warp_stack,"* ]]; then
+  VERIFY_MNT="$(mktemp -d)"
+  hdiutil attach "$OUT_DMG" -nobrowse -mountpoint "$VERIFY_MNT" >/dev/null
+  if [[ ! -f "$VERIFY_MNT/WarpOss.app/Contents/Resources/warp-server" ]]; then
+    hdiutil detach "$VERIFY_MNT" >/dev/null 2>&1 || true
+    echo "error: rebuilt dmg missing Contents/Resources/warp-server sidecar" >&2
+    exit 1
+  fi
+  hdiutil detach "$VERIFY_MNT" >/dev/null
+  rmdir "$VERIFY_MNT" 2>/dev/null || true
+  echo "verified: dmg contains warp-server sidecar"
+fi
 tar -czf "$OUT_TAR" -C "$(dirname "$APP")" "$(basename "$APP")"
 echo "dmg: $OUT_DMG"
 echo "tarball: $OUT_TAR"
