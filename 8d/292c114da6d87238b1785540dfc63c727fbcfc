@@ -1,0 +1,22 @@
+gateway/src/llm_provider.rs
+  h_2de9cc37cded86 83-106,108-114
+warp/app/src/workspace/util.rs
+  h_2de9cc37cded86 101,163,202
+warp/app/src/workspace/view.rs
+  h_2de9cc37cded86 3,517,1132,1856-1863,3053,3529,6812-6814,11607-11621,14995-15001,27618-27621
+warp/app/src/workspace/view/api_token_modal.rs
+  h_2de9cc37cded86 1-391
+warp/app/src/workspace/view/left_panel.rs
+  h_2de9cc37cded86 145,263-264,324-330,1196-1200
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "8d292c114da6d87238b1785540dfc63c727fbcfc",
+  "prompts": {},
+  "humans": {
+    "h_2de9cc37cded86": {
+      "author": "elvis kahoro <github@elvis.ai>"
+    }
+  }
+}
