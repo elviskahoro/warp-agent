@@ -1,0 +1,14 @@
+warp/app/src/workspace/view/api_token_modal.rs
+  h_2de9cc37cded86 319
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "b356af0cc9332f98fe46a34132456976dfb2bdee",
+  "prompts": {},
+  "humans": {
+    "h_2de9cc37cded86": {
+      "author": "elvis kahoro <github@elvis.ai>"
+    }
+  }
+}
