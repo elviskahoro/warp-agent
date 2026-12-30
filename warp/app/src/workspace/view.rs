@@ -24116,7 +24116,9 @@ impl Workspace {
                 entry_focus: GlobalSearchEntryFocus::Results,
             });
         }
-        if *WarpDriveSettings::as_ref(ctx).enable_warp_drive {
+        if *WarpDriveSettings::as_ref(ctx).enable_warp_drive
+            || warp_core::channel::ChannelState::is_embedded_warp_stack()
+        {
             views.push(ToolPanelView::WarpDrive);
         }
         views
