@@ -2,9 +2,157 @@
 // builds. See https://doc.rust-lang.org/reference/runtime.html#the-windows_subsystem-attribute.
 #![cfg_attr(feature = "release_bundle", windows_subsystem = "windows")]
 
+use std::net::{SocketAddr, TcpStream};
+use std::path::PathBuf;
+use std::process::{Child, Command, Stdio};
+use std::time::{Duration, Instant};
+
 use anyhow::Result;
 use warp_core::AppId;
 use warp_core::channel::{Channel, ChannelConfig, ChannelState, OzConfig, WarpServerConfig};
+
+/// True when this build targets the embedded warp-server stack (compile-time
+/// `embedded_warp_stack` feature, or `WARP_EMBEDDED=1` at runtime). Mirrors
+/// `ChannelState::is_embedded_warp_stack`.
+fn embedded_enabled() -> bool {
+    cfg!(feature = "embedded_warp_stack")
+        || std::env::var("WARP_EMBEDDED").ok().as_deref() == Some("1")
+}
+
+fn gateway_port() -> u16 {
+    std::env::var("PORT")
+        .ok()
+        .and_then(|p| p.parse().ok())
+        .unwrap_or(8080)
+}
+
+fn port_open(port: u16) -> bool {
+    let addr: SocketAddr = ([127, 0, 0, 1], port).into();
+    TcpStream::connect_timeout(&addr, Duration::from_millis(250)).is_ok()
+}
+
+/// Locate the bundled `warp-server` sidecar: `$WARP_SERVER_BIN`, then
+/// `Contents/Resources/warp-server` next to the running binary, then a dev
+/// build under `server/target/{release,debug}` in an ancestor directory.
+fn find_sidecar() -> Option<PathBuf> {
+    if let Ok(p) = std::env::var("WARP_SERVER_BIN") {
+        let p = PathBuf::from(p);
+        if p.is_file() {
+            return Some(p);
+        }
+    }
+    let exe = std::env::current_exe().ok()?;
+    let exe_dir = exe.parent()?;
+    let bundled = exe_dir.join("../Resources/warp-server");
+    if bundled.is_file() {
+        return Some(bundled);
+    }
+    let sibling = exe_dir.join("warp-server");
+    if sibling.is_file() {
+        return Some(sibling);
+    }
+    let mut dir = exe_dir.to_path_buf();
+    while dir.pop() {
+        for profile in ["release", "debug"] {
+            let p = dir.join("server/target").join(profile).join("warp-server");
+            if p.is_file() {
+                return Some(p);
+            }
+        }
+    }
+    None
+}
+
+fn embedded_data_dir() -> PathBuf {
+    if let Ok(d) = std::env::var("WARP_DATA_DIR") {
+        return PathBuf::from(d);
+    }
+    let home = std::env::var("HOME").unwrap_or_else(|_| ".".into());
+    #[cfg(target_os = "macos")]
+    {
+        PathBuf::from(home).join("Library/Application Support/WarpOss/embedded-server")
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        PathBuf::from(home).join(".local/share/warp-oss/embedded-server")
+    }
+}
+
+/// Spawn the bundled warp-server sidecar unless something already serves the
+/// gateway port (externally managed stack). Waits (bounded) for the port to
+/// accept connections so first paint does not race server startup.
+fn spawn_embedded_server() -> Option<Child> {
+    if !embedded_enabled() {
+        return None;
+    }
+    let port = gateway_port();
+    if port_open(port) {
+        eprintln!("warp-oss: embedded server already on port {port}, not spawning sidecar");
+        return None;
+    }
+    let bin = find_sidecar()?;
+    let data_dir = embedded_data_dir();
+    if let Err(e) = std::fs::create_dir_all(&data_dir) {
+        eprintln!(
+            "warp-oss: cannot create embedded data dir {}: {e}",
+            data_dir.display()
+        );
+        return None;
+    }
+    let log_path = data_dir.join("warp-server.log");
+    let log = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&log_path)
+        .ok();
+    let mut cmd = Command::new(&bin);
+    cmd.current_dir(&data_dir)
+        .env("WARP_EMBEDDED", "1")
+        .env("PORT", port.to_string())
+        .env("WARP_DATA_DIR", &data_dir)
+        .env(
+            "WARP_SERVER_TOKEN",
+            std::env::var("WARP_SERVER_TOKEN").unwrap_or_else(|_| "dev-embedded-token".into()),
+        )
+        .env(
+            "SERVER_ROOT_URL",
+            std::env::var("SERVER_ROOT_URL").unwrap_or_else(|_| format!("http://127.0.0.1:{port}")),
+        )
+        .stdin(Stdio::null());
+    if let Some(log) = log {
+        let err = log.try_clone().ok();
+        cmd.stdout(log);
+        if let Some(err) = err {
+            cmd.stderr(err);
+        }
+    }
+    match cmd.spawn() {
+        Ok(child) => {
+            eprintln!(
+                "warp-oss: spawned embedded warp-server {} (pid {}, data {}, log {})",
+                bin.display(),
+                child.id(),
+                data_dir.display(),
+                log_path.display()
+            );
+            let deadline = Instant::now() + Duration::from_secs(60);
+            while Instant::now() < deadline {
+                if port_open(port) {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(250));
+            }
+            Some(child)
+        }
+        Err(e) => {
+            eprintln!(
+                "warp-oss: failed to spawn warp-server {}: {e}",
+                bin.display()
+            );
+            None
+        }
+    }
+}
 
 // Simple wrapper around warp::run() for Warp OSS builds.
 fn main() -> Result<()> {
@@ -25,7 +173,13 @@ fn main() -> Result<()> {
     }
     ChannelState::set(state);
 
-    warp::run()
+    let mut embedded_server = spawn_embedded_server();
+    let result = warp::run();
+    if let Some(child) = embedded_server.as_mut() {
+        let _ = child.kill();
+        let _ = child.wait();
+    }
+    result
 }
 
 // If we're not using an external plist, embed the following as the Info.plist.

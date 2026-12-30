@@ -746,6 +746,30 @@ EOF
   # Make the script executable
   chmod +x "$CLI_SCRIPT_PATH"
 
+  # Embedded server sidecar: when the embedded_warp_stack feature is on, the
+  # app spawns warp-server (tursopg + DBOS + gateway + core, one binary) from
+  # Contents/Resources on launch. Build it here (before dmg creation) or take
+  # a prebuilt via WARP_EMBEDDED_SERVER_BIN. WARP_SKIP_EMBEDDED_SERVER=1 opts out.
+  if [[ ",$FEATURES," =~ ",embedded_warp_stack," && "${WARP_SKIP_EMBEDDED_SERVER:-}" != "1" ]]; then
+    SERVER_MANIFEST="$WORKSPACE_ROOT_DIR/../server/Cargo.toml"
+    if [[ -n "${WARP_EMBEDDED_SERVER_BIN:-}" ]]; then
+      echo "Bundling prebuilt embedded warp-server from $WARP_EMBEDDED_SERVER_BIN"
+      cp "$WARP_EMBEDDED_SERVER_BIN" "$BUNDLED_RESOURCES_DIR/warp-server"
+    elif [[ -f "$SERVER_MANIFEST" && "$CAN_EXECUTE_DEFAULT_TARGET" == true ]]; then
+      echo "Building embedded warp-server sidecar (release, $DEFAULT_TARGET)..."
+      # Build into warp/target so CI cargo cache (warp/target) covers it.
+      SERVER_TARGET_DIR="$WORKSPACE_ROOT_DIR/target/warp-server-$DEFAULT_TARGET"
+      cargo build --release --manifest-path "$SERVER_MANIFEST" --target "$DEFAULT_TARGET" --target-dir "$SERVER_TARGET_DIR"
+      cp "$SERVER_TARGET_DIR/$DEFAULT_TARGET/release/warp-server" "$BUNDLED_RESOURCES_DIR/warp-server"
+    else
+      echo "Warning: embedded_warp_stack on but no warp-server manifest/prebuilt available; app will expect an externally managed server on :8080"
+    fi
+    if [[ -f "$BUNDLED_RESOURCES_DIR/warp-server" ]]; then
+      chmod +x "$BUNDLED_RESOURCES_DIR/warp-server"
+      xattr -dr com.apple.quarantine "$BUNDLED_RESOURCES_DIR/warp-server" 2>/dev/null || true
+    fi
+  fi
+
   if [[ ",$FEATURES," =~ ",warp_control_cli," ]]; then
     # Each value must match `Channel::warpctrl_command_name` in the Rust source.
     if [[ $RELEASE_CHANNEL = "stable" ]]; then
