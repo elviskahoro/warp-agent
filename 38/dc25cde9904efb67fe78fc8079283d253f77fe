@@ -1,0 +1,20 @@
+gateway/src/drive_store.rs
+  h_2de9cc37cded86 124,128,150-202,1250-1271
+warp/app/src/drive/settings.rs
+  h_2de9cc37cded86 60-65
+warp/app/src/settings/onboarding.rs
+  h_2de9cc37cded86 159-162,165
+warp/app/src/workspace/view.rs
+  h_2de9cc37cded86 24081-24083
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "38dc25cde9904efb67fe78fc8079283d253f77fe",
+  "prompts": {},
+  "humans": {
+    "h_2de9cc37cded86": {
+      "author": "elvis kahoro <github@elvis.ai>"
+    }
+  }
+}
