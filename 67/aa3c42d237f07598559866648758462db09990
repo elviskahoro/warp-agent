@@ -1,0 +1,16 @@
+warp/app/src/terminal/input.rs
+  h_2de9cc37cded86 14362-14370,14390-14400
+warp/app/src/terminal/input_tests.rs
+  h_2de9cc37cded86 9223-9252
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "67aa3c42d237f07598559866648758462db09990",
+  "prompts": {},
+  "humans": {
+    "h_2de9cc37cded86": {
+      "author": "elvis kahoro <github@elvis.ai>"
+    }
+  }
+}
