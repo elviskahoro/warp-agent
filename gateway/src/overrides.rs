@@ -85,6 +85,187 @@ pub async fn resolve_override(
         "RootMutation.updateGenericStringObject" => Ok(Some(
             crate::drive_store::update_generic_string_object(resolver)?,
         )),
+        "RootMutation.trashObject" => Ok(Some(crate::drive_store::trash_object(resolver)?)),
+        "RootMutation.untrashObject" => Ok(Some(crate::drive_store::untrash_object(resolver)?)),
+        "RootMutation.moveObject" => Ok(Some(crate::drive_store::move_object(resolver)?)),
+        "RootMutation.updateFolder" => Ok(Some(crate::drive_store::update_folder(resolver)?)),
+        "RootMutation.deleteObject" => Ok(Some(crate::drive_store::delete_object(resolver)?)),
+        "RootMutation.emptyTrash" => Ok(Some(crate::drive_store::empty_trash(resolver)?)),
+        "RootMutation.bulkCreateObjects" => {
+            Ok(Some(crate::drive_store::bulk_create_objects(resolver)?))
+        }
+        "RootMutation.addObjectGuests" => {
+            Ok(Some(crate::drive_store::add_object_guests(resolver)?))
+        }
+        "RootMutation.updateObjectGuests" => {
+            Ok(Some(crate::drive_store::update_object_guests(resolver)?))
+        }
+        "RootMutation.removeObjectGuest" => {
+            Ok(Some(crate::drive_store::remove_object_guest(resolver)?))
+        }
+        "RootMutation.setObjectLinkPermissions" => {
+            Ok(Some(crate::drive_store::set_object_link_permissions(resolver)?))
+        }
+        "RootMutation.removeObjectLinkPermissions" => {
+            Ok(Some(crate::drive_store::remove_object_link_permissions(resolver)?))
+        }
+        "RootMutation.leaveObject" => Ok(Some(crate::drive_store::leave_object(resolver)?)),
+        "RootMutation.transferWorkflowOwner" => {
+            Ok(Some(crate::drive_store::transfer_workflow_owner(resolver)?))
+        }
+        "RootMutation.transferNotebookOwner" => {
+            Ok(Some(crate::drive_store::transfer_notebook_owner(resolver)?))
+        }
+        "RootMutation.transferGenericStringObjectOwner" => {
+            Ok(Some(crate::drive_store::transfer_generic_string_object_owner(resolver)?))
+        }
+        "RootMutation.grabNotebookEditAccess" | "RootMutation.giveUpNotebookEditAccess" => {
+            Ok(Some(crate::drive_store::update_notebook_edit_access(resolver)?))
+        }
+        "RootMutation.createManagedMcpClientConfig" => {
+            Ok(Some(crate::drive_store::create_managed_mcp_client_config(resolver)?))
+        }
+        "RootMutation.createManagedMcpClientConfigs" => {
+            Ok(Some(crate::drive_store::create_managed_mcp_client_configs(resolver)?))
+        }
+        "RootMutation.createTeam" => Ok(Some(crate::local_mutations::create_team(resolver)?)),
+        "RootMutation.renameTeam" => Ok(Some(crate::local_mutations::rename_team(resolver)?)),
+        "RootMutation.setTeamDiscoverability" => {
+            Ok(Some(crate::local_mutations::set_team_discoverability(resolver)?))
+        }
+        "RootMutation.setTeamMemberRole" => {
+            Ok(Some(crate::local_mutations::set_team_member_role(resolver)?))
+        }
+        "RootMutation.removeUserFromTeam" => {
+            Ok(Some(crate::local_mutations::remove_user_from_team(resolver)?))
+        }
+        "RootMutation.removeUserFromWorkspace" => {
+            Ok(Some(crate::local_mutations::remove_user_from_workspace(resolver)?))
+        }
+        "RootMutation.sendTeamInviteEmail" => {
+            Ok(Some(crate::local_mutations::send_team_invite_email(resolver)?))
+        }
+        "RootMutation.deleteTeamInvite" => {
+            Ok(Some(crate::local_mutations::delete_team_invite(resolver)?))
+        }
+        "RootMutation.addInviteLinkDomainRestriction" => {
+            Ok(Some(crate::local_mutations::add_invite_link_domain_restriction(resolver)?))
+        }
+        "RootMutation.deleteInviteLinkDomainRestriction" => Ok(Some(
+            crate::local_mutations::delete_invite_link_domain_restriction(resolver)?,
+        )),
+        "RootMutation.setIsInviteLinkEnabled" => {
+            Ok(Some(crate::local_mutations::set_is_invite_link_enabled(resolver)?))
+        }
+        "RootMutation.resetInviteLinks" => {
+            Ok(Some(crate::local_mutations::reset_invite_links(resolver)?))
+        }
+        "RootMutation.transferTeamOwnership" => {
+            Ok(Some(crate::local_mutations::transfer_team_ownership(resolver)?))
+        }
+        "RootMutation.joinTeamInWorkspace" => {
+            Ok(Some(crate::local_mutations::join_team(resolver, "JoinTeamInWorkspaceOutput")?))
+        }
+        "RootMutation.joinTeamWithTeamDiscovery" => Ok(Some(
+            crate::local_mutations::join_team(resolver, "JoinTeamWithTeamDiscoveryOutput")?,
+        )),
+        "RootMutation.joinWorkspaceFromDiscovery" => Ok(Some(
+            crate::local_mutations::join_team(resolver, "JoinWorkspaceFromDiscoveryOutput")?,
+        )),
+        "RootMutation.updateUserSettings" => {
+            Ok(Some(crate::local_mutations::update_user_settings(resolver)?))
+        }
+        "RootMutation.updateWorkspaceSettings" => {
+            Ok(Some(crate::local_mutations::update_workspace_settings(resolver)?))
+        }
+        "RootMutation.setUserIsOnboarded" => {
+            Ok(Some(crate::local_mutations::set_user_is_onboarded(resolver)?))
+        }
+        "RootMutation.updateOnboardingSurveyStatus" => {
+            Ok(Some(crate::local_mutations::update_onboarding_survey_status(resolver)?))
+        }
+        "RootMutation.sendOnboardingSurveyResponses" => {
+            Ok(Some(crate::local_mutations::send_onboarding_survey_responses(resolver)?))
+        }
+        "RootMutation.sendReferralInviteEmails" => {
+            Ok(Some(crate::local_mutations::send_referral_invite_emails(resolver)?))
+        }
+        "RootMutation.generateUniqueUpgradePromoCode" => {
+            Ok(Some(crate::local_mutations::generate_unique_upgrade_promo_code(resolver)?))
+        }
+        "RootMutation.createManagedSecret" => {
+            Ok(Some(crate::local_mutations::create_managed_secret(resolver)?))
+        }
+        "RootMutation.updateManagedSecret" => {
+            Ok(Some(crate::local_mutations::update_managed_secret(resolver)?))
+        }
+        "RootMutation.deleteManagedSecret" => {
+            Ok(Some(crate::local_mutations::delete_managed_secret(resolver)?))
+        }
+        "RootMutation.generateApiKey" => {
+            Ok(Some(crate::local_mutations::generate_api_key(resolver)?))
+        }
+        "RootMutation.expireApiKey" => Ok(Some(crate::local_mutations::expire_api_key(resolver)?)),
+        "RootMutation.mintCustomToken" => {
+            Ok(Some(crate::local_mutations::mint_custom_token(resolver)?))
+        }
+        "RootMutation.upsertRunner" => Ok(Some(crate::local_mutations::upsert_runner(resolver)?)),
+        "RootMutation.deleteRunner" => Ok(Some(crate::local_mutations::delete_runner(resolver)?)),
+        "RootQuery.getRunners" => Ok(Some(crate::local_mutations::get_runners_output()?)),
+        "RootMutation.createFileArtifactUploadTarget" => {
+            Ok(Some(crate::local_mutations::create_file_artifact_upload_target(resolver)?))
+        }
+        "RootMutation.confirmFileArtifactUpload" => {
+            Ok(Some(crate::local_mutations::confirm_file_artifact_upload(resolver)?))
+        }
+        "RootMutation.shareBlock" => Ok(Some(crate::local_mutations::share_block(resolver)?)),
+        "RootMutation.unshareBlock" => Ok(Some(crate::local_mutations::unshare_block(resolver)?)),
+        "RootMutation.createAnonymousUser" => {
+            Ok(Some(crate::local_mutations::create_anonymous_user(resolver)?))
+        }
+        "RootMutation.createSimpleIntegration" => {
+            Ok(Some(crate::local_mutations::create_simple_integration(resolver)?))
+        }
+        "RootMutation.startChatGPTLink" => {
+            Ok(Some(crate::local_mutations::start_chatgpt_link(resolver)?))
+        }
+        "RootMutation.disconnectChatGPT" => {
+            Ok(Some(crate::local_mutations::disconnect_chatgpt(resolver)?))
+        }
+        "RootMutation.purchaseUsage" => Ok(Some(crate::local_mutations::purchase_usage(resolver)?)),
+        "RootMutation.stripeBillingPortal" => {
+            Ok(Some(crate::local_mutations::stripe_billing_portal(resolver)?))
+        }
+        "RootMutation.generateDialogue" => {
+            Ok(Some(crate::local_mutations::generate_dialogue(resolver)?))
+        }
+        "RootMutation.generateCommands" => {
+            Ok(Some(crate::local_mutations::generate_commands(resolver)?))
+        }
+        "RootMutation.generateMetadataForCommand" => {
+            Ok(Some(crate::local_mutations::generate_metadata_for_command(resolver)?))
+        }
+        "RootMutation.generateCodeEmbeddings" => {
+            Ok(Some(crate::local_mutations::generate_code_embeddings(resolver)?))
+        }
+        "RootMutation.populateMerkleTreeCache" => {
+            Ok(Some(crate::local_mutations::populate_merkle_tree_cache(resolver)?))
+        }
+        "RootMutation.updateMerkleTree" => {
+            Ok(Some(crate::local_mutations::update_merkle_tree(resolver)?))
+        }
+        "RootMutation.recordObjectAction" => {
+            Ok(Some(crate::local_mutations::record_object_action(resolver)?))
+        }
+        "RootMutation.deleteConversation" => {
+            Ok(Some(crate::local_mutations::delete_conversation(resolver)?))
+        }
+        "RootMutation.provideNegativeFeedbackResponseForAiConversation" => {
+            Ok(Some(crate::local_mutations::provide_negative_feedback(resolver)?))
+        }
+        "RootMutation.reportHarnessTransport" => {
+            Ok(Some(crate::local_mutations::report_harness_transport(resolver)?))
+        }
         "RootMutation.createAgentTask" => {
             let prompt = graphql_embedded::input_string(resolver, "input", "prompt")
                 .unwrap_or_else(|| "agent task".into());

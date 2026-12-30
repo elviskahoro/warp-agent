@@ -250,20 +250,23 @@ pub fn task_query_output(task_id: &str) -> Value {
 }
 
 fn task_gateway() -> Value {
-    let base = std::env::var("WARP_LLM_GATEWAY_URL")
-        .unwrap_or_else(|_| "http://127.0.0.1:8787/v1".into());
-    let api_key = std::env::var("WARP_LLM_GATEWAY_KEY").unwrap_or_else(|_| "embedded".into());
-    let model_id = std::env::var("WARP_LLM_MODEL_ID")
-        .unwrap_or_else(|_| "3d465513-3896-4a6f-b42a-e0d35911fed7".into());
+    let cfg = crate::llm_provider::resolve();
     let mut cred = IndexMap::new();
     cred.insert(Name::new("type"), Value::from("api_key"));
-    cred.insert(Name::new("apiKey"), Value::from(api_key));
+    cred.insert(Name::new("apiKey"), Value::from(cfg.api_key.clone()));
     let mut g = IndexMap::new();
     g.insert(Name::new("version"), Value::from(1i64));
-    g.insert(Name::new("modelId"), Value::from(model_id));
-    g.insert(Name::new("protocol"), Value::from("OPENAI_RESPONSES"));
-    g.insert(Name::new("baseUrl"), Value::from(base));
-    g.insert(Name::new("model"), Value::from("deployment"));
+    g.insert(Name::new("modelId"), Value::from(cfg.model_id.clone()));
+    g.insert(Name::new("protocol"), Value::from(cfg.protocol.clone()));
+    g.insert(Name::new("baseUrl"), Value::from(cfg.base_url.clone()));
+    g.insert(
+        Name::new("model"),
+        Value::from(if cfg.provider == "legacy" {
+            "deployment".to_string()
+        } else {
+            cfg.model_id.clone()
+        }),
+    );
     g.insert(Name::new("reasoningEffort"), Value::Null);
     g.insert(Name::new("credential"), Value::Object(cred));
     Value::Object(g)

@@ -9,6 +9,8 @@ pub mod graphql;
 pub mod graphql_embedded;
 pub mod graphql_fixtures;
 pub mod graphql_queries;
+pub mod llm_provider;
+pub mod local_mutations;
 #[cfg(test)]
 mod graphql_smoke;
 pub mod messages;

@@ -26,6 +26,7 @@ const SDL: &str = include_str!("../schema/warp_schema.graphql");
 pub struct DefaultContext {
     pub enum_first: HashMap<String, String>,
     pub union_first: HashMap<String, String>,
+    pub union_members: HashMap<String, Vec<String>>,
     pub interface_impl: HashMap<String, String>,
     pub sdl: SdlDefaults,
 }
@@ -102,9 +103,21 @@ pub fn build_schema(sdl: &str, overrides: Arc<OverrideContext>) -> Result<Schema
 
 fn default_context_from_sdl(sdl: &str) -> DefaultContext {
     let sdl_defaults = SdlDefaults::from_sdl(sdl);
+    let doc = parse_schema(sdl).expect("warp_schema.graphql must parse");
+    let mut union_members: HashMap<String, Vec<String>> = HashMap::new();
+    for def in &doc.definitions {
+        let TypeSystemDefinition::Type(td) = def else { continue };
+        if let TypeKind::Union(u) = &td.node.kind {
+            union_members.insert(
+                td.node.name.node.to_string(),
+                u.members.iter().map(|m| m.node.to_string()).collect(),
+            );
+        }
+    }
     DefaultContext {
         enum_first: sdl_defaults.enum_first.clone(),
         union_first: sdl_defaults.union_first.clone(),
+        union_members,
         interface_impl: sdl_defaults.interface_impl.clone(),
         sdl: sdl_defaults,
     }
@@ -279,7 +292,20 @@ fn object_field_value(
     ctx: &DefaultContext,
 ) -> FieldValue<'static> {
     let type_name = ty.type_name();
-    let concrete = ctx.union_first.get(type_name).cloned();
+    // Prefer the payload's own __typename when it names a union member;
+    // fall back to the first member (SDL-default behavior).
+    let concrete = map
+        .get(&Name::new("__typename"))
+        .and_then(|v| match v {
+            Value::String(s) => Some(s.clone()),
+            _ => None,
+        })
+        .filter(|tn| {
+            ctx.union_members
+                .get(type_name)
+                .is_some_and(|members| members.iter().any(|m| m == tn))
+        })
+        .or_else(|| ctx.union_first.get(type_name).cloned());
     let fv = FieldValue::owned_any(map);
     if let Some(c) = concrete {
         fv.with_type(c)

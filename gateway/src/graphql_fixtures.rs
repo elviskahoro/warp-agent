@@ -36,20 +36,6 @@ fn llm_pricing() -> IndexMap<Name, Value> {
 }
 
 pub fn llm_choice() -> Value {
-    let mut meta = IndexMap::new();
-    meta.insert(Name::new("requestMultiplier"), Value::from(1));
-    meta.insert(Name::new("creditMultiplier"), Value::from(0.0));
-    let mut host = IndexMap::new();
-    host.insert(Name::new("enabled"), Value::from(true));
-    host.insert(
-        Name::new("modelRoutingHost"),
-        Value::Enum(Name::new("DIRECT_API")),
-    );
-    let mut window = IndexMap::new();
-    window.insert(Name::new("isConfigurable"), Value::from(false));
-    window.insert(Name::new("min"), Value::from(200_000i64));
-    window.insert(Name::new("max"), Value::from(200_000i64));
-    window.insert(Name::new("default"), Value::from(200_000i64));
     let mut m = IndexMap::new();
     m.insert(Name::new("id"), Value::from("rwx-claude"));
     m.insert(Name::new("displayName"), Value::from("Claude (RWX)"));
@@ -58,6 +44,35 @@ pub fn llm_choice() -> Value {
     m.insert(Name::new("reasoningLevel"), Value::Null);
     m.insert(Name::new("visionSupported"), Value::from(false));
     m.insert(Name::new("provider"), Value::Enum(Name::new("ANTHROPIC")));
+    finish_llm_choice(&mut m);
+    Value::Object(m)
+}
+
+fn finish_llm_choice(m: &mut IndexMap<Name, Value>) {
+    // Shared tail fields (usage/host/window/spec/pricing) for every choice.
+    let meta = {
+        let mut meta = IndexMap::new();
+        meta.insert(Name::new("requestMultiplier"), Value::from(1));
+        meta.insert(Name::new("creditMultiplier"), Value::from(0.0));
+        meta
+    };
+    let host = {
+        let mut host = IndexMap::new();
+        host.insert(Name::new("enabled"), Value::from(true));
+        host.insert(
+            Name::new("modelRoutingHost"),
+            Value::Enum(Name::new("DIRECT_API")),
+        );
+        host
+    };
+    let window = {
+        let mut window = IndexMap::new();
+        window.insert(Name::new("isConfigurable"), Value::from(false));
+        window.insert(Name::new("min"), Value::from(200_000i64));
+        window.insert(Name::new("max"), Value::from(200_000i64));
+        window.insert(Name::new("default"), Value::from(200_000i64));
+        window
+    };
     m.insert(Name::new("usageMetadata"), Value::Object(meta));
     m.insert(
         Name::new("hostConfigs"),
@@ -66,18 +81,40 @@ pub fn llm_choice() -> Value {
     m.insert(Name::new("contextWindow"), Value::Object(window));
     m.insert(Name::new("spec"), Value::Object(llm_spec()));
     m.insert(Name::new("pricing"), Value::Object(llm_pricing()));
+}
+
+/// Picker choice for a provider model slug (e.g. a Vercel AI Gateway model).
+fn provider_llm_choice(slug: &str, vendor: &str) -> Value {
+    let mut m = IndexMap::new();
+    m.insert(Name::new("id"), Value::from(slug.to_string()));
+    m.insert(Name::new("displayName"), Value::from(slug.to_string()));
+    m.insert(
+        Name::new("baseModelName"),
+        Value::from(slug.rsplit('/').next().unwrap_or(slug).to_string()),
+    );
+    m.insert(Name::new("description"), Value::from("Via embedded LLM gateway"));
+    m.insert(Name::new("reasoningLevel"), Value::Null);
+    m.insert(Name::new("visionSupported"), Value::from(false));
+    m.insert(Name::new("provider"), Value::Enum(Name::new(vendor)));
+    finish_llm_choice(&mut m);
     Value::Object(m)
 }
 
 fn llms_block() -> IndexMap<Name, Value> {
-    let choice = llm_choice();
+    let mut choices = vec![llm_choice()];
+    let cfg = crate::llm_provider::resolve();
+    if cfg.provider != "legacy" {
+        for (slug, _label, vendor) in crate::llm_provider::picker_models(&cfg) {
+            choices.push(provider_llm_choice(&slug, vendor));
+        }
+    }
     let mut llms = IndexMap::new();
     llms.insert(Name::new("defaultId"), Value::from("rwx-claude"));
     llms.insert(
         Name::new("preferredCodexModelId"),
         Value::Null,
     );
-    llms.insert(Name::new("choices"), Value::List(vec![choice.clone()]));
+    llms.insert(Name::new("choices"), Value::List(choices));
     let mut block = IndexMap::new();
     for key in [
         "agentMode",
@@ -287,6 +324,68 @@ pub fn object_permissions(space: &IndexMap<Name, Value>) -> IndexMap<Name, Value
     p
 }
 
+fn mcp_gallery_template(
+    id: &str,
+    title: &str,
+    description: &str,
+    json: &str,
+    variables: &[(&str, &[&str])],
+) -> Value {
+    let vars: Vec<Value> = variables
+        .iter()
+        .map(|(key, allowed)| {
+            let mut v = IndexMap::new();
+            v.insert(Name::new("__typename"), Value::from("MCPTemplateVariable"));
+            v.insert(Name::new("key"), Value::from(key.to_string()));
+            v.insert(
+                Name::new("allowedValues"),
+                Value::List(allowed.iter().map(|a| Value::from(a.to_string())).collect()),
+            );
+            Value::Object(v)
+        })
+        .collect();
+    let mut tmpl = IndexMap::new();
+    tmpl.insert(Name::new("json"), Value::from(json.to_string()));
+    tmpl.insert(Name::new("variables"), Value::List(vars));
+    let mut m = IndexMap::new();
+    m.insert(Name::new("__typename"), Value::from("MCPGalleryTemplate"));
+    m.insert(Name::new("galleryItemId"), Value::from(id.to_string()));
+    m.insert(Name::new("title"), Value::from(title.to_string()));
+    m.insert(Name::new("description"), Value::from(description.to_string()));
+    m.insert(Name::new("instructionsInMarkdown"), Value::Null);
+    m.insert(Name::new("template"), Value::from(json.to_string()));
+    m.insert(Name::new("jsonTemplate"), Value::Object(tmpl));
+    m.insert(Name::new("version"), Value::from(1i64));
+    Value::Object(m)
+}
+
+/// Built-in MCP Gallery templates served by the embedded stack.
+pub fn mcp_gallery() -> Vec<Value> {
+    vec![
+        mcp_gallery_template(
+            "filesystem",
+            "Filesystem",
+            "Read and write local files.",
+            r#"{"command":"npx","args":["-y","@modelcontextprotocol/server-filesystem","{{root}}"]}"#,
+            &[("root", &[])],
+        ),
+        mcp_gallery_template(
+            "github",
+            "GitHub",
+            "GitHub repositories, issues, and pull requests.",
+            r#"{"command":"npx","args":["-y","@modelcontextprotocol/server-github"],"env":{"GITHUB_PERSONAL_ACCESS_TOKEN":"{{token}}"}}"#,
+            &[("token", &[])],
+        ),
+        mcp_gallery_template(
+            "vercel",
+            "Vercel",
+            "Deploy and manage Vercel projects.",
+            r#"{"url":"https://mcp.vercel.com"}"#,
+            &[],
+        ),
+    ]
+}
+
 pub fn updated_cloud_objects() -> Result<Value, async_graphql::Error> {
     let space = space_owner();
     let mut objects = Vec::new();
@@ -322,13 +421,9 @@ pub fn updated_cloud_objects() -> Result<Value, async_graphql::Error> {
         Value::from("UpdatedCloudObjectsOutput"),
     );
     out.insert(Name::new("genericStringObjects"), Value::List(objects));
+    out.insert(Name::new("mcpGallery"), Value::List(mcp_gallery()));
+    // append_drive_objects also sets deletedObjectUids from the local tombstone store.
     crate::drive_store::append_drive_objects(&mut out);
-    let mut deleted = IndexMap::new();
-    deleted.insert(Name::new("folderUids"), Value::List(vec![]));
-    deleted.insert(Name::new("genericStringObjectUids"), Value::List(vec![]));
-    deleted.insert(Name::new("notebookUids"), Value::List(vec![]));
-    deleted.insert(Name::new("workflowUids"), Value::List(vec![]));
-    out.insert(Name::new("deletedObjectUids"), Value::Object(deleted));
     out.insert(
         Name::new("responseContext"),
         Value::Object(response_context()),
