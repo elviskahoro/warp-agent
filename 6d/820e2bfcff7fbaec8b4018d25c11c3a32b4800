@@ -1,0 +1,16 @@
+.depot/workflows/warp-dagger-depot.yml
+  h_2de9cc37cded86 59-63
+.github/workflows/warp-dagger-depot.yml
+  h_2de9cc37cded86 59-63
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "6d820e2bfcff7fbaec8b4018d25c11c3a32b4800",
+  "prompts": {},
+  "humans": {
+    "h_2de9cc37cded86": {
+      "author": "elvis kahoro <github@elvis.ai>"
+    }
+  }
+}
