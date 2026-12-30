@@ -121,10 +121,11 @@ impl DriveStore {
 
     fn load_from_disk() -> Self {
         let path = drive_store_path();
-        let snapshot = fs::read_to_string(&path)
+        let mut snapshot: DriveSnapshot = fs::read_to_string(&path)
             .ok()
             .and_then(|s| serde_json::from_str(&s).ok())
             .unwrap_or_default();
+        seed_welcome_objects(&mut snapshot);
         Self { path, snapshot }
     }
 
@@ -144,6 +145,59 @@ impl DriveStore {
             .format(&Rfc3339)
             .unwrap_or_else(|_| EPOCH.to_string())
     }
+}
+
+pub(crate) const WELCOME_FOLDER_UID: &str = "00000000-0000-4000-8000-000000000001";
+pub(crate) const WELCOME_WORKFLOW_UID: &str = "00000000-0000-4000-8000-000000000002";
+
+/// First run only: seed a Welcome folder with an example workflow so Warp
+/// Drive isn't empty. Idempotent; user edits/deletes persist afterwards
+/// because the snapshot on disk is then non-empty... except a fully emptied
+/// store re-seeds on next load — acceptable for the local embedded stack.
+fn seed_welcome_objects(snapshot: &mut DriveSnapshot) {
+    if !snapshot.folders.is_empty()
+        || !snapshot.workflows.is_empty()
+        || !snapshot.notebooks.is_empty()
+        || !snapshot.generic_string_objects.is_empty()
+    {
+        return;
+    }
+    let ts = DriveStore::now_ts();
+    snapshot.folders.insert(
+        WELCOME_FOLDER_UID.into(),
+        FolderRecord {
+            name: "Welcome".into(),
+            revision_ts: ts.clone(),
+            metadata_ts: ts.clone(),
+            is_warp_pack: true,
+            trashed_ts: None,
+            parent_folder_uid: None,
+        },
+    );
+    // Client `Workflow::Command` serde_json shape (cloud_object_models).
+    let data = serde_json::json!({
+        "name": "list-files",
+        "command": "ls -la",
+        "tags": [],
+        "arguments": [],
+        "description": "List all files in the current directory (example workflow).",
+        "source_url": null,
+        "author": null,
+        "author_url": null,
+        "shells": [],
+        "environment_variables": null,
+    })
+    .to_string();
+    snapshot.workflows.insert(
+        WELCOME_WORKFLOW_UID.into(),
+        WorkflowRecord {
+            data,
+            revision_ts: ts.clone(),
+            metadata_ts: ts,
+            trashed_ts: None,
+            parent_folder_uid: Some(WELCOME_FOLDER_UID.into()),
+        },
+    );
 }
 
 fn drive_store_path() -> PathBuf {
@@ -1191,6 +1245,28 @@ mod tests {
             obj.get(&Name::new("__typename")),
             Some(Value::String(s)) if s == "Workflow"
         ));
+    }
+
+    #[test]
+    fn seed_welcome_objects_only_when_empty() {
+        let mut snapshot = DriveSnapshot::default();
+        seed_welcome_objects(&mut snapshot);
+        assert!(snapshot.folders.contains_key(WELCOME_FOLDER_UID));
+        let workflow = snapshot
+            .workflows
+            .get(WELCOME_WORKFLOW_UID)
+            .expect("seeded workflow");
+        assert_eq!(
+            workflow.parent_folder_uid.as_deref(),
+            Some(WELCOME_FOLDER_UID)
+        );
+        let parsed: serde_json::Value =
+            serde_json::from_str(&workflow.data).expect("workflow data is JSON");
+        assert_eq!(parsed["name"], "list-files");
+        assert_eq!(parsed["command"], "ls -la");
+        // Second-style load with existing objects must not duplicate/reset.
+        seed_welcome_objects(&mut snapshot);
+        assert_eq!(snapshot.workflows.len(), 1);
     }
 
     #[test]
