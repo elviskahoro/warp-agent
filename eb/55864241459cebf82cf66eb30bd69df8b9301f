@@ -1,0 +1,20 @@
+AGENTS.md
+  h_2de9cc37cded86 39
+script/install_blaze
+  h_2de9cc37cded86 3-7,74-83,85-86,89-91,93-98,104
+script/test_blaze_setup.py
+  h_2de9cc37cded86 56-65
+vendors/blaze/VENDORED.md
+  h_2de9cc37cded86 12-17
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "eb55864241459cebf82cf66eb30bd69df8b9301f",
+  "prompts": {},
+  "humans": {
+    "h_2de9cc37cded86": {
+      "author": "elvis kahoro <github@elvis.ai>"
+    }
+  }
+}
