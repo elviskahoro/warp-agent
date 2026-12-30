@@ -1,0 +1,16 @@
+warp/app/src/bin/oss.rs
+  h_2de9cc37cded86 5-9,14-156,176-182
+warp/script/macos/bundle
+  h_2de9cc37cded86 749-772
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "769f7a915f9ebb6cb6a1f971d35157b44c9d0cdb",
+  "prompts": {},
+  "humans": {
+    "h_2de9cc37cded86": {
+      "author": "elvis kahoro <github@elvis.ai>"
+    }
+  }
+}
