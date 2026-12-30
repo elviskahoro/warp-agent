@@ -434,7 +434,11 @@ elif [[ $RELEASE_CHANNEL = "oss" ]]; then
     WARP_SCHEME_NAME="warposs"
     # The OSS channel does not ship Sentry, so drop the cocoa_sentry feature
     # (which would otherwise pull in the Sentry framework dependency).
-    FEATURES="release_bundle,extern_plist"
+    # Append to caller-passed --features (e.g. fast_dev,embedded_warp_stack
+    # from build_warp_macos_host.sh) instead of replacing them: overwriting
+    # here silently dropped embedded_warp_stack from the dmg binary, so the
+    # app fell back to the cloud sign-in wall for Warp Drive.
+    FEATURES="${FEATURES//cocoa_sentry/},release_bundle,extern_plist"
 fi
 
 OUT_DIR="target/$TARGET_PROFILE_DIR/bundle/osx"
