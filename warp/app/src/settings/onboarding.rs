@@ -131,6 +131,10 @@ pub(crate) fn apply_onboarding_settings(
         }
     };
 
+    // Embedded stack has a logged-in local account from the start, so AI is
+    // on regardless of the onboarding path chosen (agent mode and
+    // conversation history run against the local gateway).
+    let is_ai_enabled = is_ai_enabled || warp_core::channel::ChannelState::is_embedded_warp_stack();
     AISettings::handle(app).update(app, |settings, ctx| {
         report_if_error!(settings.is_any_ai_enabled.set_value(is_ai_enabled, ctx));
     });
@@ -182,13 +186,13 @@ fn apply_ui_customization_settings(
     // For agent intent, configure showing conversation history.
     // For terminal intent, this option was not surfaced in onboarding, so leave the default.
     // It will be hidden anyway because AI is off, but we want to keep the default in case they enable AI later.
-    if is_agent_intent {
+    // Embedded stack always shows it: conversations are stored locally on
+    // the gateway regardless of the onboarding path.
+    let embedded = warp_core::channel::ChannelState::is_embedded_warp_stack();
+    if is_agent_intent || embedded {
+        let show = ui.show_conversation_history || embedded;
         AISettings::handle(app).update(app, |settings, ctx| {
-            report_if_error!(
-                settings
-                    .show_conversation_history
-                    .set_value(ui.show_conversation_history, ctx)
-            );
+            report_if_error!(settings.show_conversation_history.set_value(show, ctx));
         });
     }
 }

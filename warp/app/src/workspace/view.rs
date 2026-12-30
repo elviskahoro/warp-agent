@@ -24103,8 +24103,12 @@ impl Workspace {
         if cfg!(feature = "local_fs") && *CodeSettings::as_ref(ctx).show_project_explorer.value() {
             views.push(ToolPanelView::ProjectExplorer);
         }
+        // Embedded stack: conversations live on the local gateway, so the
+        // tab stays visible even if onboarding persisted the preference off
+        // (mirrors the Warp Drive override below).
         if FeatureFlag::AgentViewConversationListView.is_enabled()
-            && *AISettings::as_ref(ctx).show_conversation_history
+            && (*AISettings::as_ref(ctx).show_conversation_history
+                || warp_core::channel::ChannelState::is_embedded_warp_stack())
         {
             views.push(ToolPanelView::ConversationListView);
         }

@@ -2280,9 +2280,22 @@ impl AISettings {
             .get()
             .is_anonymous_or_logged_out();
 
+        if is_anonymous_or_logged_out
+            || self.is_ai_disabled_due_to_remote_session_org_policy(app)
+        {
+            return false;
+        }
+
+        // Embedded stack: the local warp-server account is logged in and
+        // agent conversations persist on the local gateway, so a persisted
+        // `false` from terminal-mode onboarding (which leaves AI off) must
+        // not hide agent mode / conversation history. Mirrors the Warp
+        // Drive override in `WarpDriveSettings::is_warp_drive_enabled`.
+        if warp_core::channel::ChannelState::is_embedded_warp_stack() {
+            return true;
+        }
+
         *self.is_any_ai_enabled
-            && !is_anonymous_or_logged_out
-            && !self.is_ai_disabled_due_to_remote_session_org_policy(app)
     }
 
     /// Returns whether conversation history is available for the current
