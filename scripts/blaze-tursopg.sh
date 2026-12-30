@@ -3,7 +3,11 @@
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 OUT="${OUT:-$ROOT/target/release/tursopg}"
-export PATH="${HOME}/.blaze/bin:${PATH}"
+export PATH="${HOME}/.blaze/bin:${HOME}/.cargo/bin:${PATH}"
+
+# shellcheck source=scripts/blaze-landlock-zig.sh
+source "${ROOT}/scripts/blaze-landlock-zig.sh"
+blaze_landlock_zig "${ROOT}"
 
 if ! command -v blaze >/dev/null; then
   echo "blaze not found; install: curl -fsSL https://ix.dev/blaze | sh" >&2

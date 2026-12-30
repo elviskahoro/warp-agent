@@ -1,0 +1,50 @@
+# Dispatch: rwx run .rwx/blaze-verify.yml --wait
+# Verifies Blaze can build tursopg and test turso_pg (bristol-ventures#138).
+on:
+  cli:
+    init:
+      commit-sha: ${{ event.git.sha }}
+
+base:
+  image: ubuntu:26.04
+  config: rwx/base 1.2.4
+
+tasks:
+  - key: code
+    call: git/clone 2.5.0
+    with:
+      preserve-git-dir: true
+      repository: https://github.com/elviskahoro/turso.git
+      ref: ${{ init.commit-sha }}
+      github-token: ${{ github.token }}
+
+  - key: build-tools
+    use: code
+    run: |
+      sudo apt-get update -qq
+      sudo apt-get install -y -qq \
+        build-essential pkg-config libssl-dev clang cmake curl git python3 perl
+
+  - key: rust
+    use: build-tools
+    run: |
+      curl -fsSL https://sh.rustup.rs | sh -s -- -y --default-toolchain stable
+      echo "$HOME/.cargo/bin:$PATH" > "$RWX_ENV/PATH"
+
+  - key: blaze
+    use: rust
+    run: |
+      curl -fsSL https://ix.dev/blaze | sh || true
+      test -x "$HOME/.blaze/bin/blaze"
+      echo "$HOME/.blaze/bin:$HOME/.cargo/bin:$PATH" > "$RWX_ENV/PATH"
+
+  - key: macro-smoke
+    use: blaze
+    runner:
+      cpus: 4
+    run: |
+      cd "$(git rev-parse --show-toplevel)"
+      source ./scripts/blaze-landlock-zig.sh
+      blaze_landlock_zig "$(pwd)"
+      cd testing/blaze-macro-smoke
+      blaze check .

@@ -28,6 +28,24 @@ On hosts without Landlock/user namespaces (including this Conductor microVM), `b
 at sandboxed build scripts with `GapLandlock` or `MacroCrateWaitsForBuildScript` until you use
 RWX or a full Linux environment.
 
+### Blaze retry (2026-12-28, bristol-ventures#138)
+
+With Blaze `0.20261222.2` on RWX (Ubuntu 26.04, Landlock available):
+
+- **Proc-macros:** `serde_derive`, `strum_macros`, and `turso_pg_parser`'s `prost-derive` expand
+  cleanly—the December 2026 macro panic is gone. Quick regression:
+  `blaze check testing/blaze-macro-smoke`.
+- **`branches`:** vendored `third_party/branches` forces the stable `abort` path; Blaze reports
+  nightly but does not model `core::intrinsics::abort`.
+- **Landlock + Zig:** `./scripts/blaze-landlock-zig.sh` copies Zig under `.context/tmp` so build
+  scripts can read `lib/` (see `scripts/blaze-landlock-zig.sh`).
+- **Full `tursopg`:** `blaze build` still ends with `is not checked in full` because many C
+  `build.rs` scripts fail under the host supervisor (`UnsupportedNativeFlag`, `HostGuestFailed`
+  for `aegis`, `aws-lc-sys`, `turso_pg_parser`, etc.). Use `cargo build -p tursopg --release` for
+  a complete binary until Blaze handles this workspace's native deps.
+
+Verify on RWX: `rwx run .rwx/blaze-verify.yml --wait` (macro smoke must pass; full build may still fail).
+
 ## RWX (recommended when Landlock is unavailable)
 
 ```sh

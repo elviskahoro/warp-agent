@@ -1,0 +1,19 @@
+# E2E DBOS Transact (Rust) scenarios against a live tursopg instance.
+# Not a workspace member: `cargo run --manifest-path postgres/dbos_tursopg_probe/Cargo.toml`
+[package]
+name = "dbos-tursopg-probe"
+description = "Extended DBOS-on-tursopg compatibility probe (bristol-ventures#136)"
+publish = false
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+
+[dependencies]
+dbos = "0.7"
+dbos-enterprise = "0.7"
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync", "time", "process"] }
+sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "postgres", "tls-rustls"] }
+serde_json = "1"
+futures-util = "0.3"
+
+[workspace]
