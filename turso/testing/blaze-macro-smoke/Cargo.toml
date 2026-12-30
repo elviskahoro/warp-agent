@@ -1,0 +1,13 @@
+[package]
+name = "blaze_macro_smoke"
+version = "0.0.0"
+publish = false
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+serde = { workspace = true, features = ["derive"] }
+strum = { version = "0.26", features = ["derive"] }
+
+[lints]
+workspace = true

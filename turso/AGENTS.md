@@ -49,12 +49,44 @@ LISTEN/NOTIFY, workflows, and migrations (e.g. dropping `workflow_events` NOTIFY
 
 - Integration probes: `cargo test -p turso_pg_tests dbos_compat`
 - Build server: `cargo build -p tursopg --release`
-- E2E harness (often under `.context/tmp/`, gitignored): `dbos-tursopg-probe` with
-  `DBOS_SYSTEM_DATABASE_URL` pointing at a running `tursopg`; `PROBE_LISTEN=true` exercises the
-  listen/notify path.
+- E2E harness: `postgres/dbos_tursopg_probe/` (`cargo run --manifest-path postgres/dbos_tursopg_probe/Cargo.toml`)
+  with `DBOS_SYSTEM_DATABASE_URL` pointing at a running `tursopg`; `PROBE_LISTEN=true` exercises the
+  listen/notify path. See `postgres/docs/dbos-extended-probe.md`.
 
 When DBOS behavior changes, extend `postgres/tests/integration/postgres/dbos_compat.rs` or the
 probe scenarios—not one-off scripts without tests.
+
+### Git subtree vendoring (optional monorepo sync)
+
+**This repository is the source of truth.** The normal ship step for DBOS work is: commit here,
+push **`main`**, and fast-forward **`dbos-support`** to the same commit. That is enough for most
+tasks. You do **not** need a subtree pull after every change.
+
+Embedded copies (for offline warp-agent-stack builds) are updated with **git subtree** when
+someone wants the monorepo to catch up:
+
+| Step | Repository | Prefix | Pull from | When |
+| --- | --- | --- | --- | --- |
+| 1 | `elviskahoro/warp-agent` | `turso/` | `elviskahoro/turso@dbos-support` | Optional; stack bundle |
+| 2 | `SanhedrinTech/bristol-ventures` | `main-projects/warp-agent-stack/` | `elviskahoro/warp-agent@main` | Optional; only if asked or the task needs it |
+
+Canonical Warp in bristol-ventures stays at `main-projects/warp-agent/warp`. A stack subtree pull
+may conflict on `main-projects/warp-agent-stack/warp`; delete that path and keep the monorepo
+layout.
+
+```bash
+# Requires git-subtree (e.g. dnf install git-subtree) and a full clone (not depth-1).
+
+git fetch tursofork dbos-support   # https://github.com/elviskahoro/turso.git
+git subtree pull --prefix=turso --squash tursofork dbos-support   # in elviskahoro/warp-agent
+
+git fetch warpagent main           # https://github.com/elviskahoro/warp-agent.git
+git subtree pull --prefix=main-projects/warp-agent-stack --squash warpagent main   # in bristol-ventures, if needed
+```
+
+See `README.md` in `elviskahoro/warp-agent`. Issue context often lives in
+[bristol-ventures#134](https://github.com/SanhedrinTech/bristol-ventures/issues/134) and related
+issues; fixing them still happens on this fork first.
 
 ## Commands
 

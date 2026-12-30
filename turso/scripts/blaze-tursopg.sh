@@ -4,18 +4,22 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 OUT="${OUT:-$ROOT/target/release/tursopg}"
 # Prefer monorepo vendored blaze when run from warp-agent/turso/.
+export PATH="${HOME}/.blaze/bin:${HOME}/.cargo/bin:${PATH}"
 if [[ -f "$ROOT/../script/install_blaze" ]]; then
   # shellcheck source=/dev/null
   source "$ROOT/../script/install_blaze"
 elif [[ -f "$ROOT/script/install_blaze" ]]; then
   # shellcheck source=/dev/null
   source "$ROOT/script/install_blaze"
-else
-  export PATH="${HOME}/.blaze/bin:${PATH}"
-  if ! command -v blaze >/dev/null; then
-    echo "blaze not found; run warp-agent/script/install_blaze or curl -fsSL https://ix.dev/blaze | sh" >&2
-    exit 1
-  fi
+fi
+
+# shellcheck source=scripts/blaze-landlock-zig.sh
+source "${ROOT}/scripts/blaze-landlock-zig.sh"
+blaze_landlock_zig "${ROOT}"
+
+if ! command -v blaze >/dev/null; then
+  echo "blaze not found; run warp-agent/script/install_blaze or curl -fsSL https://ix.dev/blaze | sh" >&2
+  exit 1
 fi
 
 mkdir -p "$(dirname "$OUT")"

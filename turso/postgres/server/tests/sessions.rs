@@ -6,6 +6,45 @@ use turso_core::{ConnectOpts, SessionRole};
 use turso_pg_client::{error_message, BackendEvent, ConnParams, PgConn};
 use turso_pg_server::TursoPgServer;
 
+/// DBOS migration triggers call `pg_notify` from PL/pgSQL on `INSERT`; listeners must wake.
+#[test]
+fn plpgsql_after_insert_trigger_pg_notify_reaches_listener() {
+    let server = TestServer::start();
+    let mut listener = server.connect();
+    let mut writer = server.connect();
+    query(&mut listener, "LISTEN dbos_trigger_probe");
+    query(
+        &mut writer,
+        "CREATE TABLE notify_src (id int primary key, payload text)",
+    );
+    query(
+        &mut writer,
+        "CREATE FUNCTION notify_src_fn() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    PERFORM pg_notify('dbos_trigger_probe', NEW.payload);
+    RETURN NEW;
+END;
+$$",
+    );
+    query(
+        &mut writer,
+        "CREATE TRIGGER notify_src_tr AFTER INSERT ON notify_src \
+         FOR EACH ROW EXECUTE FUNCTION notify_src_fn()",
+    );
+    query(&mut writer, "INSERT INTO notify_src VALUES (1, 'from-trigger')");
+    match listener.read_event().unwrap() {
+        BackendEvent::Notification {
+            channel,
+            payload,
+            ..
+        } => {
+            assert_eq!(channel, "dbos_trigger_probe");
+            assert_eq!(payload, "from-trigger");
+        }
+        other => panic!("expected NotificationResponse, got {other:?}"),
+    }
+}
+
 /// DBOS sysdb uses `LISTEN` on one connection and `NOTIFY` from others.
 #[test]
 fn notify_reaches_a_listening_connection() {
