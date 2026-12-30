@@ -1,0 +1,54 @@
+# Dagger pipeline (oss-hq dispatch-issues pattern): open a Conductor workspace on
+# elviskahoro/dbos-transact-rust to merge upstream DBOS.
+#
+# Dry-run by default. Create for real (source script/rwx_token.sh in Conductor cloud first):
+#   rwx run .rwx/dbos-upstream-sync.yml --init run=1 --wait
+#
+# RWX secret: CONDUCTOR_API_KEY. Prompt: prompts/dbos-upstream-sync.md
+
+on:
+  cli:
+    init:
+      commit-sha: ${{ event.git.sha }}
+      run: "0"
+      agent: cursor
+
+base:
+  image: ubuntu:26.04
+  config: rwx/base 1.2.4
+
+tasks:
+  - key: code
+    call: git/clone 2.5.0
+    with:
+      repository: https://github.com/elviskahoro/warp-agent.git
+      ref: ${{ init.commit-sha }}
+      github-token: ${{ github.token }}
+
+  - key: uv
+    run: |
+      curl -LsSf https://astral.sh/uv/install.sh | sh
+      echo "$HOME/.local/bin" >> "$RWX_ENV/PATH"
+
+  - key: dagger-cli
+    run: |
+      # Pinned to dagger-io in ci/uv.lock (same line as oss-hq / rwx-dagger-migration prompt).
+      curl -fsSL https://dl.dagger.io/dagger/install.sh | DAGGER_VERSION=0.21.8 BIN_DIR="$HOME/.local/bin" sh
+      echo "$HOME/.local/bin" >> "$RWX_ENV/PATH"
+
+  - key: dbos-upstream-sync
+    use: [code, uv, dagger-cli]
+    docker: true
+    timeout: 15m
+    env:
+      CONDUCTOR_API_KEY: ${{ secrets.CONDUCTOR_API_KEY }}
+      DISPATCH_RUN: ${{ init.run }}
+      WORKSPACE_AGENT: ${{ init.agent }}
+      FORK_REPO: https://github.com/elviskahoro/dbos-transact-rust
+    run: |
+      set -euo pipefail
+      cd "$RWX_WORKSPACE_DIR"
+      uv sync --directory ci
+      # Run from repo root so ci/main.py and dag.host().file(...) paths match oss-hq.
+      export PATH="$RWX_WORKSPACE_DIR/ci/.venv/bin:$PATH"
+      dagger run python ci/main.py dbos-upstream-sync

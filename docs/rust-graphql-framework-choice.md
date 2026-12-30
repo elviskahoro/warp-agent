@@ -29,6 +29,6 @@ Note: **async-graphql** also forbids unsafe code in its own crate; the Poem choi
 - Dynamic schema and overrides are implemented in Rust: `schema_build.rs`, `overrides.rs` (`RootQuery.user`, `RootQuery.updatedCloudObjects`, `RootQuery.listAIConversations`, `RootSubscription.warpDriveUpdates`).
 - Side routes in `api.rs`, `messages.rs`, `events.rs`, `sessions.rs`: Bearer / `Bearer wk-` auth, `environment_id` → repo on `agent/run`, request logging without token values, agent messages, SSE, session relay `/sessions/join/<run_id>` → `WARP_WS_PORT`.
 
-## Out of scope here
+## Core API
 
-- Replacing the Mojo core (REST run store, session server on :8082) — separate work.
+The REST run store and session WebSocket server live in **`core/`** (`warp-core`), ported from mojo-warp-server. Use `warp-server` or run `warp-core` + `warp-gateway` together.

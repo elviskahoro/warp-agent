@@ -1,1 +1,4 @@
 /target/
+**/target/
+.rwx/downloads/
+/script/linear/.venv/

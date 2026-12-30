@@ -18,6 +18,7 @@ use async_graphql::{Name, Value};
 use indexmap::IndexMap;
 
 use crate::overrides::{OverrideContext, resolve_override};
+use crate::sdl_defaults::SdlDefaults;
 
 const BUILTIN_SCALARS: &[&str] = &["String", "Int", "Float", "Boolean", "ID"];
 const SDL: &str = include_str!("../schema/warp_schema.graphql");
@@ -25,7 +26,9 @@ const SDL: &str = include_str!("../schema/warp_schema.graphql");
 pub struct DefaultContext {
     pub enum_first: HashMap<String, String>,
     pub union_first: HashMap<String, String>,
+    pub union_members: HashMap<String, Vec<String>>,
     pub interface_impl: HashMap<String, String>,
+    pub sdl: SdlDefaults,
 }
 
 pub fn build_warp_schema(overrides: Arc<OverrideContext>) -> Result<Schema, SchemaError> {
@@ -34,7 +37,7 @@ pub fn build_warp_schema(overrides: Arc<OverrideContext>) -> Result<Schema, Sche
 
 pub fn build_schema(sdl: &str, overrides: Arc<OverrideContext>) -> Result<Schema, SchemaError> {
     let doc = parse_schema(sdl).expect("warp_schema.graphql must parse");
-    let ctx = Arc::new(collect_metadata(&doc));
+    let ctx = Arc::new(default_context_from_sdl(sdl));
     let (query, mutation, subscription) = root_names(&doc);
 
     let mut builder = Schema::build(
@@ -98,55 +101,25 @@ pub fn build_schema(sdl: &str, overrides: Arc<OverrideContext>) -> Result<Schema
     builder.finish()
 }
 
-fn collect_metadata(doc: &ServiceDocument) -> DefaultContext {
-    let mut enum_first = HashMap::new();
-    let mut union_first = HashMap::new();
-    let mut interface_impl: HashMap<String, String> = HashMap::new();
-    let mut object_implements: Vec<(String, Vec<String>)> = Vec::new();
-
+fn default_context_from_sdl(sdl: &str) -> DefaultContext {
+    let sdl_defaults = SdlDefaults::from_sdl(sdl);
+    let doc = parse_schema(sdl).expect("warp_schema.graphql must parse");
+    let mut union_members: HashMap<String, Vec<String>> = HashMap::new();
     for def in &doc.definitions {
-        let TypeSystemDefinition::Type(t) = def else {
-            continue;
-        };
-        let td = &t.node;
-        let name = td.name.node.to_string();
-        match &td.kind {
-            TypeKind::Enum(e) => {
-                if let Some(v) = e.values.first() {
-                    enum_first.insert(name, v.node.value.node.to_string());
-                }
-            }
-            TypeKind::Union(u) => {
-                let member = u
-                    .members
-                    .iter()
-                    .map(|m| m.node.to_string())
-                    .find(|n| !n.contains("Error"))
-                    .or_else(|| u.members.first().map(|m| m.node.to_string()));
-                if let Some(m) = member {
-                    union_first.insert(name, m);
-                }
-            }
-            TypeKind::Object(o) => {
-                let impls: Vec<String> = o
-                    .implements
-                    .iter()
-                    .map(|i| i.node.to_string())
-                    .collect();
-                object_implements.push((name, impls));
-            }
-            _ => {}
-        }
-    }
-    for (obj, impls) in object_implements {
-        for iface in impls {
-            interface_impl.entry(iface).or_insert(obj.clone());
+        let TypeSystemDefinition::Type(td) = def else { continue };
+        if let TypeKind::Union(u) = &td.node.kind {
+            union_members.insert(
+                td.node.name.node.to_string(),
+                u.members.iter().map(|m| m.node.to_string()).collect(),
+            );
         }
     }
     DefaultContext {
-        enum_first,
-        union_first,
-        interface_impl,
+        enum_first: sdl_defaults.enum_first.clone(),
+        union_first: sdl_defaults.union_first.clone(),
+        union_members,
+        interface_impl: sdl_defaults.interface_impl.clone(),
+        sdl: sdl_defaults,
     }
 }
 
@@ -287,10 +260,29 @@ fn field_from_parent(ctx: &async_graphql::dynamic::ResolverContext<'_>, name: &s
     None
 }
 
+fn list_element_type(ty: &TypeRef) -> &TypeRef {
+    match ty {
+        TypeRef::List(inner) => inner.as_ref(),
+        TypeRef::NonNull(inner) => list_element_type(inner.as_ref()),
+        other => other,
+    }
+}
+
 fn as_field_value(ty: &TypeRef, value: Value, ctx: &DefaultContext) -> FieldValue<'static> {
-    match &value {
-        Value::Object(map) => object_field_value(ty, map.clone(), ctx),
-        _ => FieldValue::value(value),
+    match value {
+        Value::Object(map) => object_field_value(ty, map, ctx),
+        Value::List(items) => {
+            let elem_ty = list_element_type(ty);
+            let list: Vec<FieldValue<'static>> = items
+                .into_iter()
+                .map(|item| match item {
+                    Value::Object(map) => object_field_value(elem_ty, map, ctx),
+                    other => FieldValue::value(other),
+                })
+                .collect();
+            FieldValue::list(list)
+        }
+        other => FieldValue::value(other),
     }
 }
 
@@ -300,7 +292,20 @@ fn object_field_value(
     ctx: &DefaultContext,
 ) -> FieldValue<'static> {
     let type_name = ty.type_name();
-    let concrete = ctx.union_first.get(type_name).cloned();
+    // Prefer the payload's own __typename when it names a union member;
+    // fall back to the first member (SDL-default behavior).
+    let concrete = map
+        .get(&Name::new("__typename"))
+        .and_then(|v| match v {
+            Value::String(s) => Some(s.clone()),
+            _ => None,
+        })
+        .filter(|tn| {
+            ctx.union_members
+                .get(type_name)
+                .is_some_and(|members| members.iter().any(|m| m == tn))
+        })
+        .or_else(|| ctx.union_first.get(type_name).cloned());
     let fv = FieldValue::owned_any(map);
     if let Some(c) = concrete {
         fv.with_type(c)
@@ -315,23 +320,7 @@ fn wrap_value(ty: &TypeRef, value: Value, ctx: &DefaultContext) -> FieldValue<'s
 }
 
 fn default_for_named(name: &str, ctx: &DefaultContext) -> Option<Value> {
-    match name {
-        "String" | "ID" | "ContentHash" | "NodeHash" => Some(Value::from("")),
-        "Int" | "Uint" => Some(Value::from(0)),
-        "Float" => Some(Value::from(0.0)),
-        "Boolean" => Some(Value::from(false)),
-        "Time" => Some(Value::from("1970-01-01T00:00:00Z")),
-        _ if ctx.enum_first.contains_key(name) => {
-            Some(Value::Enum(Name::new(ctx.enum_first[name].clone())))
-        }
-        _ if ctx.union_first.contains_key(name) => {
-            let member = &ctx.union_first[name];
-            let mut map = IndexMap::new();
-            map.insert(Name::new("__typename"), Value::from(member.clone()));
-            Some(Value::Object(map))
-        }
-        _ => Some(Value::Object(IndexMap::new())),
-    }
+    Some(ctx.sdl.value_for_type(name))
 }
 
 fn enums(doc: &ServiceDocument) -> Vec<async_graphql::dynamic::Enum> {
@@ -413,8 +402,17 @@ mod tests {
         build_warp_schema(overrides).expect("schema should build");
     }
 
+    async fn exec_query(schema: &Schema, query: &str) -> serde_json::Value {
+        let vars = serde_json::json!({"requestContext": {"clientContext": {}, "osContext": {}}});
+        let req =
+            async_graphql::Request::new(query).variables(async_graphql::Variables::from_json(vars));
+        let res = schema.execute(req).await;
+        let body = res.into_result().expect("no graphql errors");
+        serde_json::to_value(&body.data).expect("serialize")
+    }
+
     #[tokio::test]
-    async fn get_user_override_matches_gateway_test() {
+    async fn get_user_override_matches_client_query() {
         unsafe {
             std::env::set_var("WARP_SERVER_TOKEN", "t0ken");
         }
@@ -424,19 +422,39 @@ mod tests {
             "t0ken".into(),
         );
         let schema = build_warp_schema(overrides).expect("schema");
-        let q = r#"query GetUser($requestContext: RequestContext!) {
-          user(requestContext: $requestContext) {
-            ... on UserOutput { principalType user { profile { uid } llms { agentMode { defaultId } } } }
-          }
-        }"#;
-        let vars = serde_json::json!({"requestContext": {"clientContext": {}, "osContext": {}}});
-        let req = async_graphql::Request::new(q).variables(async_graphql::Variables::from_json(vars));
-        let res = schema.execute(req).await;
-        let body = res.into_result().expect("no errors");
-        let json = serde_json::to_value(&body.data).expect("serialize");
-        let user = json["user"].clone();
+        let data = exec_query(&schema, crate::graphql_queries::GET_USER_CLIENT).await;
+        let user = &data["user"];
         assert_eq!(user["principalType"], "USER");
         assert_eq!(user["user"]["profile"]["uid"], "owner");
         assert_eq!(user["user"]["llms"]["agentMode"]["defaultId"], "rwx-claude");
+        assert_eq!(user["user"]["aiCreditAvailability"]["available"], true);
+        assert!(user["user"]["workspaces"].as_array().unwrap().len() >= 1);
+    }
+
+    #[tokio::test]
+    async fn get_workspaces_metadata_query_succeeds() {
+        let overrides = OverrideContext::new(Client::new(), "http://127.0.0.1:8081".into(), String::new());
+        let schema = build_warp_schema(overrides).expect("schema");
+        let _ = exec_query(&schema, crate::graphql_queries::GET_WORKSPACES_METADATA).await;
+    }
+
+    #[tokio::test]
+    async fn get_cloud_environments_override() {
+        unsafe {
+            std::env::set_var("WARP_ENVIRONMENTS", "web=o/web");
+        }
+        assert_eq!(crate::environments::environments()[0].name, "web");
+        let overrides = OverrideContext::new(Client::new(), "http://127.0.0.1:8081".into(), String::new());
+        let schema = build_warp_schema(overrides).expect("schema");
+        let q = r#"query { getCloudEnvironments(requestContext: { clientContext: {}, osContext: {} }) { __typename ... on GetCloudEnvironmentsOutput { cloudEnvironments { uid config { name } } } } }"#;
+        let vars = serde_json::json!({});
+        let req = async_graphql::Request::new(q).variables(async_graphql::Variables::from_json(vars));
+        let res = schema.execute(req).await;
+        let data = serde_json::to_value(&res.into_result().expect("no errors").data).expect("json");
+        let envs = data["getCloudEnvironments"]["cloudEnvironments"]
+            .as_array()
+            .expect("envs");
+        assert_eq!(envs[0]["uid"], crate::environments::environments()[0].uid);
+        assert_eq!(envs[0]["config"]["name"], "web");
     }
 }

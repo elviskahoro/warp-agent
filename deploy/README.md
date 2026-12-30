@@ -2,10 +2,7 @@
 
 ## Modal (`modal_app.py`)
 
-Rust `warp-gateway` on port **8080** fronts the Mojo core on **8081** (same layout as the
-old Python Strawberry gateway).
-
-From the repo root, with [mojo-warp-server](https://github.com/SanhedrinTech/bristol-ventures/tree/main/main-projects/warp-agent/mojo-warp-server) checked out as `mojo-warp-server/` (or set `MOJO_BUILD_ROOT`):
+All Rust: `warp-server` runs **warp-core** (8081 + session WS 8082) and **warp-gateway** (8080).
 
 ```bash
 modal deploy deploy/modal_app.py

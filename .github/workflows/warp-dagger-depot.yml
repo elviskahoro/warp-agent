@@ -1,0 +1,72 @@
+# Canonical Warp CI: Dagger (warp-macos) + unsigned warp.dmg on macOS.
+#
+# Same workflow runs via:
+#   - Depot CI:  depot ci run --workflow .depot/workflows/warp-dagger-depot.yml
+#   - GitHub:    push main / workflow_dispatch (copy kept in sync under .depot/workflows/)
+#
+# Runner labels (optional GitHub repository variables):
+#   WARP_CI_LINUX_RUNNER  default depot-ubuntu-24.04-4
+#                         org + Depot Dagger sidecar: depot-ubuntu-24.04-4,dagger=1.0.0
+#   WARP_CI_MACOS_RUNNER  default depot-macos-26
+#                         fallback without Depot Mac: macos-latest
+#
+# Download artifacts: gh run download -R <owner>/warp-agent -n warp-dmg
+#                    depot ci artifacts list <run-id> -o json
+
+name: warp-dagger-depot
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  dagger-check:
+    name: dagger check (warp-macos)
+    runs-on: ${{ vars.WARP_CI_LINUX_RUNNER || 'depot-ubuntu-24.04-4' }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Cache Dagger CLI
+        uses: actions/cache@v4
+        with:
+          path: .context/bin
+          key: ${{ runner.os }}-dagger-cli-${{ hashFiles('script/install_dagger_gha.sh') }}
+          restore-keys: |
+            ${{ runner.os }}-dagger-cli-
+      - name: dagger check
+        run: ./script/ci_dagger_check.sh
+
+  build-warp-dmg:
+    name: WarpOss.dmg
+    needs: dagger-check
+    runs-on: ${{ vars.WARP_CI_MACOS_RUNNER || 'depot-macos-26' }}
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+      - name: Cache Cargo registry and warp build
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            warp/target
+          key: ${{ runner.os }}-warp-oss-cargo-${{ hashFiles('Cargo.lock', 'warp/Cargo.lock', 'warp/rust-toolchain.toml') }}
+          restore-keys: |
+            ${{ runner.os }}-warp-oss-cargo-
+      - name: Build warp.dmg
+        run: ./script/ci_build_warp_dmg.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: warp-dmg
+          path: .context/out/warp.dmg
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: warp-oss-macos
+          path: .context/out/warp-oss-macos.tar.gz
+          if-no-files-found: error

@@ -155,7 +155,7 @@ impl EventLog {
 }
 
 async fn fetch_runs(proxy: &ProxyState) -> Result<Vec<RunRow>, reqwest::Error> {
-    let url = format!("{}/api/v1/agent/runs", proxy.mojo_url.trim_end_matches('/'));
+    let url = format!("{}/api/v1/agent/runs", proxy.core_url.trim_end_matches('/'));
     let token = std::env::var("WARP_SERVER_TOKEN").unwrap_or_default();
     let resp = proxy
         .client
@@ -182,7 +182,7 @@ mod tests {
     fn empty_log() -> EventLog {
         EventLog::new(ProxyState {
             client: Client::new(),
-            mojo_url: "http://127.0.0.1:9".into(),
+            core_url: "http://127.0.0.1:9".into(),
         })
     }
 

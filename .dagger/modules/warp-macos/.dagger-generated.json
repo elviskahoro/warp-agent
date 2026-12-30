@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "files": {
+    "cmd/warp-macos-dispatch/main.go": "a1e44e46c5bd12a82049bd1c244622ab249ad915b69c634b0705571f7784e73f",
+    "dagger.gen.go": "a9240854a34b814fcad750003cececc3975be615b48c1f9ad224e25c4f79ffee",
+    "internal/dagger/dagger.gen.go": "e1e5c2107fafd199e0bccc1a63eee647efc71d77457807f26b6643f3bffa0f3a",
+    "internal/dagger/entrypoint/main.dang": "967f1a1006de5f02bed48e69b9a2b7ccdae5b71e6cdaaadf29064d8542ffcfe9"
+  }
+}

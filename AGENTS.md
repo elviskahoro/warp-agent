@@ -1,12 +1,60 @@
 # warp-agent
 
-Private embedded stack: `warp/` + `turso/` + `dbos-rust/` subtrees (see `README.md`).
+**Canonical repository:** [elviskahoro/warp-agent](https://github.com/elviskahoro/warp-agent)
 
-## DBOS × Turso compatibility
+Embedded stack: `warp/` + `turso/` + `dbos-rust/` subtrees (see `docs/maintainer.md`).
 
-To see if the **dbos-rust** and **Turso (tursopg)** forks still work together, use the
-**`dbos-turso-compat-check`** skill (`.agents/skills/dbos-turso-compat-check/SKILL.md`) or run
-`./script/check_dbos_turso_compat.sh standard` from the repo root.
+## DBOS × Turso (embedded)
+
+**Architecture and troubleshooting:** [`docs/dbos-turso-embedded.md`](docs/dbos-turso-embedded.md)
+
+- **Turso fork** (`turso/`, branch `dbos-support`) implements Postgres behavior DBOS needs (embedded `turso_pg`, pgwire via `TursoPgServer`).
+- **dbos-rust fork** (`dbos-rust/`) is unchanged upstream-style: `sqlx` Postgres client — no Turso crates.
+- **Proof in-repo:** `dbos-tursopg-integration/` runs full migrations + `DBOS::launch()` against loopback embedded tursopg.
+
+**Verify forks work together:**
+
+```bash
+./script/check_dbos_turso_compat.sh e2e
+```
+
+Skill for agents: **`dbos-turso-compat-check`** (`.agents/skills/dbos-turso-compat-check/SKILL.md`). Production wiring of DBOS into `warp/` is separate from this check.
+
+## Secrets (Infisical) & Linear — read before hunting for keys
+
+**Do not conclude a secret is missing from a root-only Infisical search.** In Conductor cloud workspaces the Infisical machine token for the **AI project** is injected as `INFISICAL_TOKEN_AI` + `INFISICAL_PROJECT_ID_AI`, and most secrets live in **folders**, not the root — a root `export`/`secrets get` shows none of them. The personal folder is **`/elviskahoro`** (seen via `infisical secrets folders get --path /`); `LINEAR_API_KEY` lives at `/elviskahoro` in `dev`, not at `/`.
+
+Before saying any key is absent, search folders (names only, never print values):
+
+```bash
+infisical secrets folders get --token "$INFISICAL_TOKEN_AI" --projectId "$INFISICAL_PROJECT_ID_AI" --env dev --path / -o json
+infisical export --token "$INFISICAL_TOKEN_AI" --projectId "$INFISICAL_PROJECT_ID_AI" --env dev --path /elviskahoro --format json \
+  | python3 -c "import sys,json; print([x['key'] for x in json.load(sys.stdin)])"
+```
+
+**Linear:** use Elvis's Python SDK **`gtm-linear`** ([elviskahoro/sdk-python-linear](https://github.com/elviskahoro/sdk-python-linear), PyPI `gtm-linear`) + Infisical — **not** the TypeScript `@linear/sdk`, not the web UI, not the (often unavailable) Linear MCP read tools. `script/linear_token.sh` (mirrors `script/rwx_token.sh`) exports `LINEAR_API_KEY` from Infisical path `/elviskahoro`; `script/linear/issue.py` fetches an issue via `LinearClient` + `LinearQueries.get_issue`:
+
+```bash
+python3 -m venv script/linear/.venv && script/linear/.venv/bin/pip install -r script/linear/requirements.txt  # once
+source "$(git rev-parse --show-toplevel)/script/linear_token.sh" || exit 1
+script/linear/.venv/bin/python script/linear/issue.py MSG-3419
+```
+
+Never commit keys, never print secret values, and never invent placeholder tokens. If a key genuinely isn't in any folder, say which paths/envs you searched.
+
+## RWX skills
+
+Installed in `.agents/skills/` (from `rwx-cloud/skills`, pinned in `skills-lock.json`): `rwx`, `migrate-from-gha`, `review-gha-migration`. Read **`rwx`** before editing anything under `.rwx/`; run `rwx lint` on every config change. Agent dispatch and Blaze sandboxes: `docs/agent-dispatch.md`, `.rwx/sandbox.yml`, `.rwx/agent-run.yml`.
+
+**RWX auth in Conductor cloud:** the `elviskahoro` org PAT is injected as **`RWX_ACCESS_TOKEN_ELVISKAHORO`** (the `rwx` CLI only reads **`RWX_ACCESS_TOKEN`**). Before any `rwx` command:
+
+```bash
+source "$(git rev-parse --show-toplevel)/script/rwx_token.sh"
+```
+
+(`script/blaze_rwx_exec` and `script/smoke_rwx_agent_dispatch.sh` source this automatically.)
+
+Refresh with `npx skills@1.5.6 update -p -y` (or `npx skills@1.5.6 add rwx-cloud/skills --skill rwx --skill migrate-from-gha --skill review-gha-migration -y`).
 
 ## Blaze dev loop
 
@@ -19,10 +67,44 @@ To see if the **dbos-rust** and **Turso (tursopg)** forks still work together, u
 | `./script/blaze-gateway` | Blaze on `gateway/` (no warp `[patch]` deps; partial check ok, `cargo build -p warp-gateway` for full CI) |
 | `./script/test_blaze_setup.py` | Offline invariants (vendored `warp-workflows`, wrappers) |
 
-**Conductor / Vercel microVM:** hosts often lack **Landlock**, so Blaze refuses build scripts (`GapLandlock`). `./script/blaze` and `./script/blaze-tursopg` detect that and run the same argv in the **RWX** sandbox (`.rwx/sandbox.yml`, `script/blaze_rwx_exec`). Set `RWX_ACCESS_TOKEN` or use org env `RWX_ACCESS_TOKEN_ELVISKAHORO`. Force local Blaze (will fail here) with `BLAZE_FORCE_LOCAL=1`.
+**Conductor / Vercel microVM:** hosts often lack **Landlock**, so Blaze refuses build scripts (`GapLandlock`). `./script/blaze` and `./script/blaze-tursopg` detect that and run the same argv in the **RWX** sandbox (`.rwx/sandbox.yml`, `script/blaze_rwx_exec`). Force local Blaze (will fail here) with `BLAZE_FORCE_LOCAL=1`.
+
+**Cloud Computer:** register only [`elviskahoro/warp-agent`](https://github.com/elviskahoro/warp-agent). A few paths under `warp/` are Git LFS (Windows `.pdb`, ONNX). Conductor clones listed repos before org env vars and the install script, so an exhausted LFS budget can fail the build-time checkout; see [oss-hq `conductor-cloud-startup-script-debugging`](https://github.com/elviskahoro/oss-hq/blob/main/skills/conductor-cloud-startup-script-debugging/SKILL.md) (symptom 4).
 
 **cargo** remains the default for presubmit (clippy, fmt, nextest), release bundles, and `--features` builds.
 
 **warp/** workspace: Blaze rejects `[patch.crates-io]` (`UnsupportedPatchSource`) and many `git` workspace deps until those are vendored like `warp-workflows`. Use `./script/blaze-gateway` or cargo for the GraphQL gateway; use cargo/nextest for the full Warp app until Blaze catches up.
 
+**Server stack (no Mojo):** `./script/run_embedded_stack.sh` (`warp-server` = tursopg + DBOS + `warp-core` + `warp-gateway`). Client: `./script/run_warp_embedded.sh` or `./warp/script/run` on OSS (enables `embedded_warp_stack`: local login, Warp Drive, workflows, agent against the embedded gateway). Verify: `./script/check_rust_server.sh`. Layout: [`docs/rust-embedded-server.md`](docs/rust-embedded-server.md).
+
 Turso-specific Blaze/DBOS notes: `turso/AGENTS.md`, `turso/docs/postgres/BLAZE.md`.
+
+## macOS Warp DMG & Dagger — **Depot CI**
+
+We **rely on [Depot CI](https://depot.dev/docs/ci/overview)** for unsigned **`warp.dmg`** / `WarpOss.app` builds and for **`dagger check`**. One pipeline — **`warp-dagger-depot`** — is duplicated in **`.github/workflows/`** and **`.depot/workflows/`** (keep in sync); both call **`script/ci_dagger_check.sh`** then **`script/ci_build_warp_dmg.sh`**. Do not add RWX or remote Mac VM paths for dmg builds.
+
+| Workflow | Purpose |
+| --- | --- |
+| [`.depot/workflows/warp-dagger-depot.yml`](.depot/workflows/warp-dagger-depot.yml) | Depot CI: `depot ci run --workflow …` |
+| [`.github/workflows/warp-dagger-depot.yml`](.github/workflows/warp-dagger-depot.yml) | Same jobs on `push` / `workflow_dispatch` |
+
+Optional repo variables: **`WARP_CI_LINUX_RUNNER`** (default `depot-ubuntu-24.04-4`; org may set `…,dagger=1.0.0` for Depot’s Dagger sidecar), **`WARP_CI_MACOS_RUNNER`** (default `depot-macos-26`).
+
+**Docs:** [`docs/dagger-depot.md`](docs/dagger-depot.md), [`docs/dagger-macos-build.md`](docs/dagger-macos-build.md).
+
+Skill for agents: **`depot-download-warp-dmg`** (`.agents/skills/depot-download-warp-dmg/SKILL.md`) — Depot CI status, artifact download (ZIP → unzip → `warp.dmg`), GHA vs Depot pitfalls.
+
+**Dagger module:** `warp-macos` (`dagger.toml`) — `dagger check` / `dagger check --warp-macos` runs `workspaceLayout` on Linux; the Xcode bundle is **macOS-only** via `build_warp_macos_host.sh` → `.context/out/warp.dmg`.
+
+**Agents / developers:**
+
+```bash
+brew install depot/tap/depot && depot login   # once; GitHub Code Access app on elviskahoro/warp-agent
+depot ci run --workflow .depot/workflows/warp-dagger-depot.yml --follow
+depot ci artifacts list <run-id>                # then artifacts download <id> (artifact is a ZIP — see skill)
+gh run download -R elviskahoro/warp-agent <run-id> -n warp-dmg   # GitHub Actions artifact (also zipped)
+```
+
+Refresh Depot copy: `cp .github/workflows/warp-dagger-depot.yml .depot/workflows/` or `depot ci migrate workflows`. Legacy dmg-only fallback: **`warp-macos-preview`** (`workflow_dispatch`, `macos-latest`).
+
+**Local Mac (no Depot):** `./script/build_warp_macos.sh` → optional `dagger check` + `./script/build_warp_macos_host.sh`.

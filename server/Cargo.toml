@@ -1,0 +1,33 @@
+[workspace]
+resolver = "3"
+members = ["."]
+
+[package]
+name = "warp-server"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "Combined embedded tursopg + DBOS + warp-core + warp-gateway"
+
+[[bin]]
+name = "warp-server"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = "1"
+dbos = { path = "../dbos-rust/crates/dbos" }
+poem = { version = "3.1", features = ["websocket"] }
+sqlx = { version = "0.9.1", default-features = false, features = [
+    "runtime-tokio",
+    "tls-rustls",
+    "postgres",
+] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "signal", "net"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+turso_core = { path = "../turso/core" }
+turso_pg = { path = "../turso/postgres/frontend" }
+turso_pg_server = { path = "../turso/postgres/server" }
+warp-core = { path = "../core" }
+warp-dispatch-flow = { path = "../warp-dispatch-flow" }
+warp-gateway = { path = "../gateway" }

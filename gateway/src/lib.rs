@@ -2,13 +2,22 @@
 
 pub mod api;
 pub mod auth;
+mod drive_store;
 pub mod environments;
 pub mod events;
 pub mod graphql;
+pub mod graphql_embedded;
+pub mod graphql_fixtures;
+pub mod graphql_queries;
+pub mod llm_provider;
+pub mod local_mutations;
+#[cfg(test)]
+mod graphql_smoke;
 pub mod messages;
 pub mod overrides;
 pub mod proxy;
 pub mod schema_build;
+pub mod sdl_defaults;
 pub mod sessions;
 pub mod state;
 
@@ -40,16 +49,18 @@ fn ready() -> &'static str {
     "ok"
 }
 
-/// Build the full Poem route table (GraphQL, REST side routes, Mojo proxy).
+/// Build the full Poem route table (GraphQL, REST side routes, warp-core proxy).
 pub fn build_app() -> impl poem::IntoEndpoint {
     let http = Client::new();
-    let mojo_url = std::env::var("MOJO_URL").unwrap_or_else(|_| "http://127.0.0.1:8081".into());
+    let core_url = std::env::var("CORE_URL")
+        .or_else(|_| std::env::var("MOJO_URL"))
+        .unwrap_or_else(|_| "http://127.0.0.1:8081".into());
     let token = std::env::var("WARP_SERVER_TOKEN").unwrap_or_default();
-    let overrides = overrides::OverrideContext::new(http.clone(), mojo_url.clone(), token);
+    let overrides = overrides::OverrideContext::new(http.clone(), core_url.clone(), token);
     let schema = build_warp_schema(overrides).expect("build GraphQL schema");
     let proxy = ProxyState {
         client: http,
-        mojo_url,
+        core_url,
     };
     let events = events::EventLog::new(proxy.clone());
     let state = GatewayState {

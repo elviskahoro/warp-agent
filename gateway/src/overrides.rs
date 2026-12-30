@@ -12,21 +12,29 @@ use indexmap::IndexMap;
 use reqwest::Client;
 use serde::Deserialize;
 
-use crate::environments;
+use crate::graphql_embedded::{
+    self, cloud_object_output, create_agent_task_output, create_agent_task_via_core,
+    issue_task_identity_token, mutation_response, prewarmed_sandbox_config, root_default,
+    task_execution_config_field, task_query_output, task_secrets_output,
+};
+use crate::graphql_fixtures::{
+    self, EPOCH, object_metadata, object_permissions, space_owner, updated_cloud_objects,
+    user_output,
+};
 
-const EPOCH: &str = "1970-01-01T00:00:00Z";
+pub use graphql_fixtures::{get_cloud_environments, llm_choice};
 
 pub struct OverrideContext {
     pub http: Client,
-    pub mojo_url: String,
+    pub core_url: String,
     pub token: String,
 }
 
 impl OverrideContext {
-    pub fn new(http: Client, mojo_url: String, token: String) -> Arc<Self> {
+    pub fn new(http: Client, core_url: String, token: String) -> Arc<Self> {
         Arc::new(Self {
             http,
-            mojo_url,
+            core_url,
             token,
         })
     }
@@ -43,10 +51,258 @@ pub async fn resolve_override(
         "RootQuery.listAIConversations" => Ok(Some(
             list_ai_conversations(ctx, conversation_ids_filter(resolver)).await?,
         )),
-        _ => {
-            let _ = resolver;
-            Ok(None)
+        "RootQuery.getCloudEnvironments" => Ok(Some(graphql_fixtures::get_cloud_environments()?)),
+        "RootQuery.task" => {
+            let task_id = graphql_embedded::input_string(resolver, "input", "taskId")
+                .unwrap_or_else(|| graphql_embedded::new_task_id());
+            Ok(Some(task_query_output(&task_id)))
         }
+        "RootQuery.taskSecrets" => {
+            let include_gateway =
+                graphql_embedded::input_bool(resolver, "input", "includeGateway").unwrap_or(false);
+            Ok(Some(task_secrets_output(include_gateway)))
+        }
+        "RootQuery.cloudObject" => {
+            if let Some(uid) = graphql_embedded::input_string(resolver, "input", "uid") {
+                if let Some(v) = cloud_object_output(&uid) {
+                    return Ok(Some(v));
+                }
+            }
+            Ok(root_default("RootQuery.cloudObject"))
+        }
+        "Task.executionConfig" => Ok(task_execution_config_field(resolver, None)),
+        "RootMutation.updateAgentTask" => {
+            Ok(Some(mutation_response("UpdateAgentTaskOutput")))
+        }
+        "RootMutation.createWorkflow" => Ok(Some(crate::drive_store::create_workflow(resolver)?)),
+        "RootMutation.updateWorkflow" => Ok(Some(crate::drive_store::update_workflow(resolver)?)),
+        "RootMutation.createFolder" => Ok(Some(crate::drive_store::create_folder(resolver)?)),
+        "RootMutation.createNotebook" => Ok(Some(crate::drive_store::create_notebook(resolver)?)),
+        "RootMutation.updateNotebook" => Ok(Some(crate::drive_store::update_notebook(resolver)?)),
+        "RootMutation.createGenericStringObject" => Ok(Some(
+            crate::drive_store::create_generic_string_object(resolver)?,
+        )),
+        "RootMutation.updateGenericStringObject" => Ok(Some(
+            crate::drive_store::update_generic_string_object(resolver)?,
+        )),
+        "RootMutation.trashObject" => Ok(Some(crate::drive_store::trash_object(resolver)?)),
+        "RootMutation.untrashObject" => Ok(Some(crate::drive_store::untrash_object(resolver)?)),
+        "RootMutation.moveObject" => Ok(Some(crate::drive_store::move_object(resolver)?)),
+        "RootMutation.updateFolder" => Ok(Some(crate::drive_store::update_folder(resolver)?)),
+        "RootMutation.deleteObject" => Ok(Some(crate::drive_store::delete_object(resolver)?)),
+        "RootMutation.emptyTrash" => Ok(Some(crate::drive_store::empty_trash(resolver)?)),
+        "RootMutation.bulkCreateObjects" => {
+            Ok(Some(crate::drive_store::bulk_create_objects(resolver)?))
+        }
+        "RootMutation.addObjectGuests" => {
+            Ok(Some(crate::drive_store::add_object_guests(resolver)?))
+        }
+        "RootMutation.updateObjectGuests" => {
+            Ok(Some(crate::drive_store::update_object_guests(resolver)?))
+        }
+        "RootMutation.removeObjectGuest" => {
+            Ok(Some(crate::drive_store::remove_object_guest(resolver)?))
+        }
+        "RootMutation.setObjectLinkPermissions" => {
+            Ok(Some(crate::drive_store::set_object_link_permissions(resolver)?))
+        }
+        "RootMutation.removeObjectLinkPermissions" => {
+            Ok(Some(crate::drive_store::remove_object_link_permissions(resolver)?))
+        }
+        "RootMutation.leaveObject" => Ok(Some(crate::drive_store::leave_object(resolver)?)),
+        "RootMutation.transferWorkflowOwner" => {
+            Ok(Some(crate::drive_store::transfer_workflow_owner(resolver)?))
+        }
+        "RootMutation.transferNotebookOwner" => {
+            Ok(Some(crate::drive_store::transfer_notebook_owner(resolver)?))
+        }
+        "RootMutation.transferGenericStringObjectOwner" => {
+            Ok(Some(crate::drive_store::transfer_generic_string_object_owner(resolver)?))
+        }
+        "RootMutation.grabNotebookEditAccess" | "RootMutation.giveUpNotebookEditAccess" => {
+            Ok(Some(crate::drive_store::update_notebook_edit_access(resolver)?))
+        }
+        "RootMutation.createManagedMcpClientConfig" => {
+            Ok(Some(crate::drive_store::create_managed_mcp_client_config(resolver)?))
+        }
+        "RootMutation.createManagedMcpClientConfigs" => {
+            Ok(Some(crate::drive_store::create_managed_mcp_client_configs(resolver)?))
+        }
+        "RootMutation.createTeam" => Ok(Some(crate::local_mutations::create_team(resolver)?)),
+        "RootMutation.renameTeam" => Ok(Some(crate::local_mutations::rename_team(resolver)?)),
+        "RootMutation.setTeamDiscoverability" => {
+            Ok(Some(crate::local_mutations::set_team_discoverability(resolver)?))
+        }
+        "RootMutation.setTeamMemberRole" => {
+            Ok(Some(crate::local_mutations::set_team_member_role(resolver)?))
+        }
+        "RootMutation.removeUserFromTeam" => {
+            Ok(Some(crate::local_mutations::remove_user_from_team(resolver)?))
+        }
+        "RootMutation.removeUserFromWorkspace" => {
+            Ok(Some(crate::local_mutations::remove_user_from_workspace(resolver)?))
+        }
+        "RootMutation.sendTeamInviteEmail" => {
+            Ok(Some(crate::local_mutations::send_team_invite_email(resolver)?))
+        }
+        "RootMutation.deleteTeamInvite" => {
+            Ok(Some(crate::local_mutations::delete_team_invite(resolver)?))
+        }
+        "RootMutation.addInviteLinkDomainRestriction" => {
+            Ok(Some(crate::local_mutations::add_invite_link_domain_restriction(resolver)?))
+        }
+        "RootMutation.deleteInviteLinkDomainRestriction" => Ok(Some(
+            crate::local_mutations::delete_invite_link_domain_restriction(resolver)?,
+        )),
+        "RootMutation.setIsInviteLinkEnabled" => {
+            Ok(Some(crate::local_mutations::set_is_invite_link_enabled(resolver)?))
+        }
+        "RootMutation.resetInviteLinks" => {
+            Ok(Some(crate::local_mutations::reset_invite_links(resolver)?))
+        }
+        "RootMutation.transferTeamOwnership" => {
+            Ok(Some(crate::local_mutations::transfer_team_ownership(resolver)?))
+        }
+        "RootMutation.joinTeamInWorkspace" => {
+            Ok(Some(crate::local_mutations::join_team(resolver, "JoinTeamInWorkspaceOutput")?))
+        }
+        "RootMutation.joinTeamWithTeamDiscovery" => Ok(Some(
+            crate::local_mutations::join_team(resolver, "JoinTeamWithTeamDiscoveryOutput")?,
+        )),
+        "RootMutation.joinWorkspaceFromDiscovery" => Ok(Some(
+            crate::local_mutations::join_team(resolver, "JoinWorkspaceFromDiscoveryOutput")?,
+        )),
+        "RootMutation.updateUserSettings" => {
+            Ok(Some(crate::local_mutations::update_user_settings(resolver)?))
+        }
+        "RootMutation.updateWorkspaceSettings" => {
+            Ok(Some(crate::local_mutations::update_workspace_settings(resolver)?))
+        }
+        "RootMutation.setUserIsOnboarded" => {
+            Ok(Some(crate::local_mutations::set_user_is_onboarded(resolver)?))
+        }
+        "RootMutation.updateOnboardingSurveyStatus" => {
+            Ok(Some(crate::local_mutations::update_onboarding_survey_status(resolver)?))
+        }
+        "RootMutation.sendOnboardingSurveyResponses" => {
+            Ok(Some(crate::local_mutations::send_onboarding_survey_responses(resolver)?))
+        }
+        "RootMutation.sendReferralInviteEmails" => {
+            Ok(Some(crate::local_mutations::send_referral_invite_emails(resolver)?))
+        }
+        "RootMutation.generateUniqueUpgradePromoCode" => {
+            Ok(Some(crate::local_mutations::generate_unique_upgrade_promo_code(resolver)?))
+        }
+        "RootMutation.createManagedSecret" => {
+            Ok(Some(crate::local_mutations::create_managed_secret(resolver)?))
+        }
+        "RootMutation.updateManagedSecret" => {
+            Ok(Some(crate::local_mutations::update_managed_secret(resolver)?))
+        }
+        "RootMutation.deleteManagedSecret" => {
+            Ok(Some(crate::local_mutations::delete_managed_secret(resolver)?))
+        }
+        "RootMutation.generateApiKey" => {
+            Ok(Some(crate::local_mutations::generate_api_key(resolver)?))
+        }
+        "RootMutation.expireApiKey" => Ok(Some(crate::local_mutations::expire_api_key(resolver)?)),
+        "RootMutation.mintCustomToken" => {
+            Ok(Some(crate::local_mutations::mint_custom_token(resolver)?))
+        }
+        "RootMutation.upsertRunner" => Ok(Some(crate::local_mutations::upsert_runner(resolver)?)),
+        "RootMutation.deleteRunner" => Ok(Some(crate::local_mutations::delete_runner(resolver)?)),
+        "RootQuery.getRunners" => Ok(Some(crate::local_mutations::get_runners_output()?)),
+        "RootMutation.createFileArtifactUploadTarget" => {
+            Ok(Some(crate::local_mutations::create_file_artifact_upload_target(resolver)?))
+        }
+        "RootMutation.confirmFileArtifactUpload" => {
+            Ok(Some(crate::local_mutations::confirm_file_artifact_upload(resolver)?))
+        }
+        "RootMutation.shareBlock" => Ok(Some(crate::local_mutations::share_block(resolver)?)),
+        "RootMutation.unshareBlock" => Ok(Some(crate::local_mutations::unshare_block(resolver)?)),
+        "RootMutation.createAnonymousUser" => {
+            Ok(Some(crate::local_mutations::create_anonymous_user(resolver)?))
+        }
+        "RootMutation.createSimpleIntegration" => {
+            Ok(Some(crate::local_mutations::create_simple_integration(resolver)?))
+        }
+        "RootMutation.startChatGPTLink" => {
+            Ok(Some(crate::local_mutations::start_chatgpt_link(resolver)?))
+        }
+        "RootMutation.disconnectChatGPT" => {
+            Ok(Some(crate::local_mutations::disconnect_chatgpt(resolver)?))
+        }
+        "RootMutation.purchaseUsage" => Ok(Some(crate::local_mutations::purchase_usage(resolver)?)),
+        "RootMutation.stripeBillingPortal" => {
+            Ok(Some(crate::local_mutations::stripe_billing_portal(resolver)?))
+        }
+        "RootMutation.generateDialogue" => {
+            Ok(Some(crate::local_mutations::generate_dialogue(resolver)?))
+        }
+        "RootMutation.generateCommands" => {
+            Ok(Some(crate::local_mutations::generate_commands(resolver)?))
+        }
+        "RootMutation.generateMetadataForCommand" => {
+            Ok(Some(crate::local_mutations::generate_metadata_for_command(resolver)?))
+        }
+        "RootMutation.generateCodeEmbeddings" => {
+            Ok(Some(crate::local_mutations::generate_code_embeddings(resolver)?))
+        }
+        "RootMutation.populateMerkleTreeCache" => {
+            Ok(Some(crate::local_mutations::populate_merkle_tree_cache(resolver)?))
+        }
+        "RootMutation.updateMerkleTree" => {
+            Ok(Some(crate::local_mutations::update_merkle_tree(resolver)?))
+        }
+        "RootMutation.recordObjectAction" => {
+            Ok(Some(crate::local_mutations::record_object_action(resolver)?))
+        }
+        "RootMutation.deleteConversation" => {
+            Ok(Some(crate::local_mutations::delete_conversation(resolver)?))
+        }
+        "RootMutation.provideNegativeFeedbackResponseForAiConversation" => {
+            Ok(Some(crate::local_mutations::provide_negative_feedback(resolver)?))
+        }
+        "RootMutation.reportHarnessTransport" => {
+            Ok(Some(crate::local_mutations::report_harness_transport(resolver)?))
+        }
+        "RootMutation.createAgentTask" => {
+            let prompt = graphql_embedded::input_string(resolver, "input", "prompt")
+                .unwrap_or_else(|| "agent task".into());
+            let title = graphql_embedded::input_string(resolver, "input", "title")
+                .filter(|s| !s.is_empty())
+                .unwrap_or_else(|| prompt.clone());
+            let parent = graphql_embedded::input_string(resolver, "input", "parentRunId");
+            let env_uid = graphql_embedded::input_string(resolver, "input", "environmentUid");
+            let repo = env_uid.and_then(|uid| {
+                crate::environments::environments()
+                    .iter()
+                    .find(|e| e.uid == uid)
+                    .map(|e| format!("https://github.com/{}/{}.git", e.owner, e.repo))
+            });
+            let task_id = create_agent_task_via_core(
+                ctx,
+                &prompt,
+                &title,
+                parent.as_deref(),
+                repo.as_deref(),
+            )
+            .await
+            .unwrap_or_else(|_| graphql_embedded::new_task_id());
+            Ok(Some(create_agent_task_output(&task_id)))
+        }
+        "RootMutation.issueTaskIdentityToken" => Ok(Some(issue_task_identity_token())),
+        "RootMutation.prewarmedSandboxConfig" => {
+            let sandbox_id = graphql_embedded::input_string(resolver, "input", "sandboxId")
+                .unwrap_or_else(|| "sandbox".into());
+            Ok(Some(prewarmed_sandbox_config(&sandbox_id)))
+        }
+        key if key.starts_with("RootQuery.") => Ok(root_default(key)),
+        key if key.starts_with("RootMutation.") => {
+            let field = key.strip_prefix("RootMutation.").unwrap_or(key);
+            Ok(Some(crate::sdl_defaults::SdlDefaults::embedded().mutation_output_default(field)))
+        }
+        _ => Ok(None),
     }
 }
 
@@ -64,7 +320,7 @@ impl OverrideContext {
             let mut interval = tokio::time::interval(Duration::from_secs(1));
             loop {
                 interval.tick().await;
-                let runs = match mojo_runs(&ctx).await {
+                let runs = match core_runs(&ctx).await {
                     Ok(r) => r,
                     Err(_) => continue,
                 };
@@ -105,108 +361,9 @@ fn runs_signature(runs: &[RunRow]) -> HashMap<String, RunSig> {
         .collect()
 }
 
-fn user_output() -> Result<Value, async_graphql::Error> {
-    let mut profile = IndexMap::new();
-    profile.insert(Name::new("uid"), Value::from("owner"));
-    profile.insert(Name::new("displayName"), Value::from("Owner"));
-    profile.insert(Name::new("needsSsoLink"), Value::from(false));
-
-    let choice = llm_choice();
-    let mut llms = IndexMap::new();
-    llms.insert(Name::new("defaultId"), Value::from("rwx-claude"));
-    llms.insert(Name::new("choices"), Value::List(vec![choice.clone()]));
-
-    let mut llm_block = IndexMap::new();
-    for key in [
-        "agentMode",
-        "planning",
-        "coding",
-        "cliAgent",
-        "computerUseAgent",
-    ] {
-        llm_block.insert(Name::new(key), Value::Object(llms.clone()));
-    }
-
-    let mut user = IndexMap::new();
-    user.insert(Name::new("profile"), Value::Object(profile));
-    user.insert(Name::new("llms"), Value::Object(llm_block));
-    user.insert(Name::new("isOnboarded"), Value::from(true));
-    user.insert(Name::new("isOnWorkDomain"), Value::from(false));
-    user.insert(Name::new("globalSkills"), Value::List(vec![]));
-    user.insert(Name::new("experiments"), Value::List(vec![]));
-
-    let mut out = IndexMap::new();
-    out.insert(Name::new("principalType"), Value::Enum(Name::new("USER")));
-    out.insert(Name::new("apiKeyOwnerType"), Value::Enum(Name::new("Team")));
-    out.insert(Name::new("user"), Value::Object(user));
-    Ok(Value::Object(out))
-}
-
-fn llm_choice() -> Value {
-    let mut meta = IndexMap::new();
-    meta.insert(Name::new("requestMultiplier"), Value::from(1));
-    meta.insert(Name::new("creditMultiplier"), Value::from(0.0));
-    let mut host = IndexMap::new();
-    host.insert(Name::new("enabled"), Value::from(true));
-    host.insert(Name::new("modelRoutingHost"), Value::Enum(Name::new("DIRECT_API")));
-    let mut window = IndexMap::new();
-    window.insert(Name::new("isConfigurable"), Value::from(false));
-    window.insert(Name::new("min"), Value::from(200_000i64));
-    window.insert(Name::new("max"), Value::from(200_000i64));
-    window.insert(Name::new("default"), Value::from(200_000i64));
-    let mut m = IndexMap::new();
-    m.insert(Name::new("id"), Value::from("rwx-claude"));
-    m.insert(Name::new("displayName"), Value::from("Claude (RWX)"));
-    m.insert(Name::new("baseModelName"), Value::from("claude"));
-    m.insert(Name::new("visionSupported"), Value::from(false));
-    m.insert(Name::new("provider"), Value::Enum(Name::new("ANTHROPIC")));
-    m.insert(Name::new("usageMetadata"), Value::Object(meta));
-    m.insert(
-        Name::new("hostConfigs"),
-        Value::List(vec![Value::Object(host)]),
-    );
-    m.insert(Name::new("contextWindow"), Value::Object(window));
-    Value::Object(m)
-}
-
 #[cfg(test)]
 pub(crate) fn updated_cloud_objects_for_test() -> Result<Value, async_graphql::Error> {
     updated_cloud_objects()
-}
-
-fn updated_cloud_objects() -> Result<Value, async_graphql::Error> {
-    let space = space_owner();
-    let mut objects = Vec::new();
-    for e in environments::environments() {
-        let model = serde_json::json!({
-            "name": e.name,
-            "github_repos": [{"owner": e.owner, "repo": e.repo}],
-            "source_repos": [{"code_forge": "GITHUB", "owner": e.owner, "repo": e.repo}],
-        });
-        let mut o = IndexMap::new();
-        o.insert(
-            Name::new("__typename"),
-            Value::from("GenericStringObject"),
-        );
-        o.insert(
-            Name::new("format"),
-            Value::Enum(Name::new("JsonCloudEnvironment")),
-        );
-        o.insert(Name::new("serializedModel"), Value::from(model.to_string()));
-        o.insert(Name::new("metadata"), Value::Object(object_metadata(&e.uid, &space)));
-        o.insert(Name::new("permissions"), Value::Object(object_permissions(&space)));
-        objects.push(Value::Object(o));
-    }
-    let mut ctx = IndexMap::new();
-    ctx.insert(Name::new("serverVersion"), Value::from("rwx"));
-    let mut out = IndexMap::new();
-    out.insert(
-        Name::new("__typename"),
-        Value::from("UpdatedCloudObjectsOutput"),
-    );
-    out.insert(Name::new("genericStringObjects"), Value::List(objects));
-    out.insert(Name::new("responseContext"), Value::Object(ctx));
-    Ok(Value::Object(out))
 }
 
 fn conversation_ids_filter(resolver: &ResolverContext<'_>) -> Option<HashSet<String>> {
@@ -236,7 +393,7 @@ async fn list_ai_conversations(
     ctx: &Arc<OverrideContext>,
     wanted: Option<HashSet<String>>,
 ) -> Result<Value, async_graphql::Error> {
-    let runs = mojo_runs(ctx).await?;
+    let runs = core_runs(ctx).await.unwrap_or_default();
     let space = space_owner();
     let mut conversations = Vec::new();
     for r in runs {
@@ -296,32 +453,6 @@ fn ambient_task_updated(task_id: &str) -> Value {
     Value::Object(o)
 }
 
-fn space_owner() -> IndexMap<Name, Value> {
-    let mut s = IndexMap::new();
-    s.insert(Name::new("type"), Value::Enum(Name::new("User")));
-    s.insert(Name::new("uid"), Value::from("owner"));
-    s
-}
-
-fn object_metadata(uid: &str, space: &IndexMap<Name, Value>) -> IndexMap<Name, Value> {
-    let mut m = IndexMap::new();
-    m.insert(Name::new("uid"), Value::from(uid));
-    m.insert(Name::new("creatorUid"), Value::from("owner"));
-    m.insert(Name::new("isWelcomeObject"), Value::from(false));
-    m.insert(Name::new("metadataLastUpdatedTs"), Value::from(EPOCH));
-    m.insert(Name::new("revisionTs"), Value::from(EPOCH));
-    m.insert(Name::new("parent"), Value::Object(space.clone()));
-    m
-}
-
-fn object_permissions(space: &IndexMap<Name, Value>) -> IndexMap<Name, Value> {
-    let mut p = IndexMap::new();
-    p.insert(Name::new("guests"), Value::List(vec![]));
-    p.insert(Name::new("lastUpdatedTs"), Value::from(EPOCH));
-    p.insert(Name::new("space"), Value::Object(space.clone()));
-    p
-}
-
 #[derive(Debug, Deserialize)]
 struct RunsResponse {
     runs: Vec<RunRow>,
@@ -342,14 +473,14 @@ pub(crate) struct RunRow {
 }
 
 #[cfg(test)]
-pub(crate) async fn mojo_runs_for_test(
+pub(crate) async fn core_runs_for_test(
     ctx: &Arc<OverrideContext>,
 ) -> Result<Vec<RunRow>, async_graphql::Error> {
-    mojo_runs(ctx).await
+    core_runs(ctx).await
 }
 
-async fn mojo_runs(ctx: &Arc<OverrideContext>) -> Result<Vec<RunRow>, async_graphql::Error> {
-    let url = format!("{}/api/v1/agent/runs", ctx.mojo_url.trim_end_matches('/'));
+async fn core_runs(ctx: &Arc<OverrideContext>) -> Result<Vec<RunRow>, async_graphql::Error> {
+    let url = format!("{}/api/v1/agent/runs", ctx.core_url.trim_end_matches('/'));
     let resp = ctx
         .http
         .get(url)

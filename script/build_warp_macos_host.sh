@@ -1,0 +1,61 @@
+#!/usr/bin/env bash
+# Native Xcode build on macOS: Warp OSS .app + WarpOss.dmg (unsigned dev bundle).
+set -euo pipefail
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+
+if [ "$(uname -s)" != "Darwin" ]; then
+  echo "error: macOS only." >&2
+  exit 1
+fi
+
+export PATH="${HOME}/.cargo/bin:${PATH}"
+FEATURES="${WARP_BUILD_FEATURES:-fast_dev,embedded_warp_stack}"
+OUT_DMG="${WARP_MACOS_DMG_ARTIFACT:-$ROOT/.context/out/warp.dmg}"
+OUT_TAR="${WARP_MACOS_ARTIFACT:-$ROOT/.context/out/warp-oss-macos.tar.gz}"
+
+cd "$ROOT/warp"
+export WARP_EMBEDDED=1
+export SERVER_ROOT_URL="${SERVER_ROOT_URL:-http://127.0.0.1:8080}"
+export WS_SERVER_URL="${WS_SERVER_URL:-ws://127.0.0.1:8080/graphql/v2}"
+export WARP_SKIP_COMMON_SKILLS_INSTALL="${WARP_SKIP_COMMON_SKILLS_INSTALL:-1}"
+
+if ! command -v create-dmg >/dev/null 2>&1; then
+  echo "error: install create-dmg (e.g. brew install create-dmg)" >&2
+  exit 1
+fi
+
+echo "Installing cargo-bundle..."
+./script/install_cargo_bundle
+
+echo "Installing cargo-about (third-party licenses in bundle)..."
+./script/install_cargo_release_deps --no-build-deps
+
+ARCH="$(uname -m)"
+case "$ARCH" in
+  arm64) BUNDLE_ARCH=aarch64 ;;
+  x86_64) BUNDLE_ARCH=x86_64 ;;
+  *) echo "error: unsupported mac arch: $ARCH" >&2; exit 1 ;;
+esac
+
+rustup target add "${BUNDLE_ARCH}-apple-darwin"
+
+echo "Bundling Warp OSS (channel=oss, debug, arch=$BUNDLE_ARCH, features=$FEATURES)..."
+./script/bundle \
+  --channel oss \
+  --debug \
+  --nosign \
+  --nouniversal \
+  --arch "$BUNDLE_ARCH" \
+  --features "$FEATURES"
+
+DMG_SRC="$(find "$ROOT/warp/target" -name 'WarpOss.dmg' -type f 2>/dev/null | head -1)"
+test -n "$DMG_SRC" && test -f "$DMG_SRC"
+
+APP="$(find "$ROOT/warp/target" -path '*/bundle/osx/WarpOss.app' -type d 2>/dev/null | head -1)"
+test -d "$APP"
+
+mkdir -p "$(dirname "$OUT_DMG")" "$(dirname "$OUT_TAR")"
+cp "$DMG_SRC" "$OUT_DMG"
+tar -czf "$OUT_TAR" -C "$(dirname "$APP")" "$(basename "$APP")"
+echo "dmg: $OUT_DMG"
+echo "tarball: $OUT_TAR"

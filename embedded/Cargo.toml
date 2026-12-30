@@ -1,0 +1,20 @@
+[package]
+name = "warp-embedded"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "Embedded tursopg + DBOS bootstrap for warp-server"
+
+[dependencies]
+anyhow = "1"
+dbos = { path = "../dbos-rust/crates/dbos" }
+sqlx = { version = "0.9.1", default-features = false, features = [
+    "runtime-tokio",
+    "tls-rustls",
+    "postgres",
+] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "sync"] }
+tracing = "0.1"
+turso_core = { path = "../turso/core" }
+turso_pg = { path = "../turso/postgres/frontend" }
+turso_pg_server = { path = "../turso/postgres/server" }

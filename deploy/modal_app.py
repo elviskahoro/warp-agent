@@ -1,9 +1,6 @@
-"""Deploy the Warp server on Modal with the Rust GraphQL gateway (replaces Strawberry).
+"""Deploy the Warp server on Modal (all Rust: warp-core + warp-gateway).
 
   modal deploy deploy/modal_app.py
-
-Expects a checkout of `mojo-warp-server` (Mojo core) alongside this repo, or set
-`MOJO_BUILD_ROOT` to its path when deploying.
 
 Secret `warp-server`: WARP_SERVER_TOKEN, RWX_ACCESS_TOKEN, WARP_PUBLIC_URL,
 WARP_RWX_REPO (optional: WARP_RWX_REF, WARP_RWX_HARNESS, WARP_RWX_DISPATCH_KEY).
@@ -18,31 +15,18 @@ import time
 
 import modal
 
-PIXI_URL = "https://github.com/prefix-dev/pixi/releases/download/v0.84.2/pixi-x86_64-unknown-linux-musl.tar.gz"
-PIXI_SHA256 = "6d2a576bde0a7b26533a068fec0aea6e4ee21c36668efc1dc73fce90110906ae"
-RWX_URL = "https://github.com/rwx-cloud/rwx/releases/download/latest/rwx-linux-x86_64"
 RUST_TOOLCHAIN = "stable"
-
-mojo_root = os.environ.get("MOJO_BUILD_ROOT", "mojo-warp-server")
 
 image = (
     modal.Image.debian_slim(python_version="3.12")
-    .apt_install("curl", "ca-certificates", "build-essential", "git", "pkg-config", "libssl-dev")
+    .apt_install("curl", "ca-certificates", "build-essential", "pkg-config", "libssl-dev")
     .run_commands(
-        f"curl -fsSL -o /tmp/pixi.tgz {PIXI_URL}",
-        f"echo '{PIXI_SHA256}  /tmp/pixi.tgz' | sha256sum -c -",
-        "tar xzf /tmp/pixi.tgz -C /usr/local/bin pixi",
-        f"curl -fsSL -o /usr/local/bin/rwx {RWX_URL} && chmod +x /usr/local/bin/rwx",
         f"curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain {RUST_TOOLCHAIN}",
         "echo 'source $HOME/.cargo/env' >> /root/.bashrc",
     )
     .add_local_dir(".", "/warp-agent", copy=True, ignore=[".git", "warp", "turso", "dbos-rust", ".context"])
-    .add_local_dir(mojo_root, "/mojo", copy=True, ignore=[".git", "build", ".pixi", "**/.venv", "**/__pycache__"])
     .run_commands(
-        "source $HOME/.cargo/env && cd /warp-agent && cargo build --release -p warp-gateway",
-        "cd /mojo && pixi install",
-        "cd /mojo && mkdir -p build && ln -sfn ../vendor/mojo-otel/src build/mojo_otel || true",
-        "cd /mojo && pixi run mojo build --target-cpu x86-64-v2 -I src -I build -I . cmd/server.mojo -o build/server",
+        "source $HOME/.cargo/env && cd /warp-agent && cargo build --release -p warp-server",
     )
 )
 
@@ -53,7 +37,9 @@ runs_volume = modal.Volume.from_name("warp-runs", create_if_missing=True)
 @app.function(
     secrets=[modal.Secret.from_name("warp-server")],
     volumes={"/data": runs_volume},
-    min_containers=1,
+    # No min_containers: scale to zero when idle (MSG-3419 — Modal warned the
+    # pinned warm container in warp-server (main) was inactive and costing).
+    # Tradeoff: first request after idle pays a cold start (image + server boot).
     max_containers=1,
     timeout=24 * 3600,
 )
@@ -69,17 +55,21 @@ def web():
             "remote",
             "add",
             "origin",
-            env.get("WARP_DISPATCH_REPO", "https://github.com/SanhedrinTech/bristol-ventures.git"),
+            env.get("WARP_DISPATCH_REPO", "https://github.com/elviskahoro/warp-agent.git"),
         ],
         cwd="/work",
         check=False,
     )
     runs_volume.reload()
-    subprocess.Popen(
-        ["pixi", "run", "--manifest-path", "/mojo/pixi.toml", "/mojo/build/server"],
-        cwd="/work",
-        env={**env, "PORT": "8081", "WARP_WS_PORT": "8082", "WARP_DATA_DIR": "/data/runs"},
-    )
+
+    server_env = {
+        **env,
+        "PORT": "8080",
+        "CORE_PORT": "8081",
+        "WARP_WS_PORT": "8082",
+        "WARP_DATA_DIR": "/data/runs",
+        "CORE_URL": "http://127.0.0.1:8081",
+    }
 
     def commit_forever():
         while True:
@@ -91,13 +81,10 @@ def web():
 
     threading.Thread(target=commit_forever, daemon=True).start()
 
-    gateway_env = {
-        **env,
-        "MOJO_URL": "http://127.0.0.1:8081",
-        "PORT": "8080",
-    }
     subprocess.Popen(
-        ["/warp-agent/target/release/warp-gateway"],
-        cwd="/warp-agent",
-        env=gateway_env,
+        ["/warp-agent/target/release/warp-server"],
+        cwd="/work",
+        env=server_env,
     )
+    while True:
+        time.sleep(3600)
