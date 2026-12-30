@@ -19,14 +19,26 @@ RUST_TOOLCHAIN = "stable"
 
 image = (
     modal.Image.debian_slim(python_version="3.12")
-    .apt_install("curl", "ca-certificates", "build-essential", "pkg-config", "libssl-dev")
+    # clang/libclang + cmake: turso_pg_parser's build script runs bindgen/cmake
+    # for libpg_query; without them the image build fails ("Unable to find libclang").
+    .apt_install(
+        "curl", "ca-certificates", "build-essential", "pkg-config", "libssl-dev",
+        "clang", "libclang-dev", "cmake",
+    )
     .run_commands(
         f"curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain {RUST_TOOLCHAIN}",
         "echo 'source $HOME/.cargo/env' >> /root/.bashrc",
     )
-    .add_local_dir(".", "/warp-agent", copy=True, ignore=[".git", "warp", "turso", "dbos-rust", ".context"])
+    # server/ is its own workspace (excluded from the root one) and path-depends
+    # on turso/ + dbos-rust/, so those must be copied and the build run in server/.
+    .add_local_dir(
+        ".",
+        "/warp-agent",
+        copy=True,
+        ignore=[".git", "warp", ".context", "target", "vendors", "script/linear/.venv"],
+    )
     .run_commands(
-        "source $HOME/.cargo/env && cd /warp-agent && cargo build --release -p warp-server",
+        ". $HOME/.cargo/env && cd /warp-agent/server && cargo build --release",
     )
 )
 
