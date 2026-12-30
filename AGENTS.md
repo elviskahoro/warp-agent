@@ -36,7 +36,7 @@ Refresh with `npx skills@1.5.6 update -p -y` (or `npx skills@1.5.6 add rwx-cloud
 
 ## Blaze dev loop
 
-[Blaze](https://ix.dev/blaze) is the fast incremental Rust compiler for day-to-day **check / build / run / test** on the **warp** fork. Release binaries live in **`vendors/blaze/archives/`** (pin: `vendors/blaze/VERSION`); `script/install_blaze` extracts on first use. Refresh with `./script/vendor_blaze`.
+[Blaze](https://ix.dev/blaze) is the fast incremental Rust compiler for day-to-day **check / build / run / test** on the **warp** fork. Installed via the upstream installer at [ix.dev/blaze/install](https://ix.dev/blaze/install) (`curl -fsSL https://ix.dev/blaze | sh`), pinned to `vendors/blaze/VERSION`; `script/install_blaze` runs it into `~/.blaze/bin` on first use (`BLAZE_REFRESH=1` re-runs it) and falls back to the vendored archives in `vendors/blaze/archives/` offline. Refresh the pin with `./script/vendor_blaze`.
 
 | Command | Purpose |
 |---------|---------|
