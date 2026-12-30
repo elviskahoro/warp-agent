@@ -43,7 +43,8 @@ jobs:
 
   build-warp-dmg:
     name: WarpOss.dmg
-    needs: dagger-check
+    # No `needs: dagger-check`: the Linux layout check runs in parallel
+    # instead of serializing the macOS build behind it.
     runs-on: ${{ vars.WARP_CI_MACOS_RUNNER || 'depot-macos-26' }}
     timeout-minutes: 180
     steps:
@@ -54,8 +55,13 @@ jobs:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
+            ~/.cargo/bin
             warp/target
-          key: ${{ runner.os }}-warp-oss-cargo-${{ hashFiles('Cargo.lock', 'warp/Cargo.lock', 'warp/rust-toolchain.toml') }}
+          # Per-run key suffix: identical keys from overlapping runs fail
+          # cache save ("another job may be creating this cache"), which
+          # left every run cold. Restore falls back to the newest entry
+          # with this prefix.
+          key: ${{ runner.os }}-warp-oss-cargo-${{ hashFiles('Cargo.lock', 'warp/Cargo.lock', 'warp/rust-toolchain.toml') }}-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
             ${{ runner.os }}-warp-oss-cargo-
       - name: Build warp.dmg
