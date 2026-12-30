@@ -146,7 +146,7 @@ const HOVER_PREVIEW_Y_OFFSET: f32 = 0.;
 
 const CREATE_TEAM_ICON_WIDTH: f32 = 16.;
 const CREATE_TEAM_ICON_HEIGHT: f32 = 16.;
-const CREATE_TEAM_TEXT: &str = "Share commands & knowledge with your teammates.";
+
 const JOIN_OPEN_TEAM_TEXT: &str = "Join an open team in your workspace.";
 
 const LOADING_ICON_WIDTH: f32 = 16.;
@@ -230,7 +230,6 @@ struct RenderedWarpDriveItemAndChildren {
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
 pub enum DriveIndexSection {
     Space(Space),
-    CreateATeam,
     JoinTeam,
 }
 
@@ -494,7 +493,6 @@ struct MouseStateHandles {
     trash_row_mouse_state: MouseStateHandle,
     exit_trash_button_mouse_state: MouseStateHandle,
     join_team_button_mouse_state: MouseStateHandle,
-    create_team_button_mouse_state: MouseStateHandle,
     shared_object_limit_hit_banner_button_mouse_state: MouseStateHandle,
     shared_object_limit_hit_banner_close_mouse_state: MouseStateHandle,
     payment_issue_banner_button_mouse_state: MouseStateHandle,
@@ -727,21 +725,16 @@ impl DriveIndex {
 
     fn team_cta_sections(
         has_teams: bool,
-        current_workspace: Option<&Workspace>,
+        _current_workspace: Option<&Workspace>,
         num_joinable_teams: usize,
     ) -> Vec<DriveIndexSection> {
         if has_teams {
             return Vec::new();
         }
-        let is_native_workspace =
-            current_workspace.is_some_and(Workspace::is_native_workspaces_enabled);
 
         let mut sections = Vec::new();
         if num_joinable_teams > 0 {
             sections.push(DriveIndexSection::JoinTeam);
-        }
-        if !is_native_workspace {
-            sections.push(DriveIndexSection::CreateATeam);
         }
         sections
     }
@@ -752,10 +745,6 @@ impl DriveIndex {
         } else {
             format!("Collaborate with {total_teammates} of your teammates already on Warp.")
         }
-    }
-
-    fn should_show_join_separator(&self) -> bool {
-        self.sections.contains(&DriveIndexSection::CreateATeam)
     }
 
     pub fn has_initialized_sections(&self) -> impl Future<Output = ()> + use<> {
@@ -1752,13 +1741,6 @@ impl DriveIndex {
                     app,
                 ))
             }
-            (DriveIndexVariant::MainIndex, DriveIndexSection::CreateATeam) => {
-                if self.is_online(app) {
-                    Some(self.render_team_section_header(CREATE_TEAM_TEXT.to_owned(), appearance))
-                } else {
-                    None
-                }
-            }
             (DriveIndexVariant::MainIndex, DriveIndexSection::JoinTeam) => {
                 if self.is_online(app) {
                     let join_teams_text = Self::join_team_header_text(
@@ -1783,7 +1765,6 @@ impl DriveIndex {
                     app,
                 ))
             }
-            (DriveIndexVariant::Trash, DriveIndexSection::CreateATeam) => None,
             (DriveIndexVariant::Trash, DriveIndexSection::JoinTeam) => None,
         };
 
@@ -2160,72 +2141,6 @@ impl DriveIndex {
             .finish()
     }
 
-    fn render_create_team_section(
-        &self,
-        appearance: &Appearance,
-        app: &AppContext,
-    ) -> Box<dyn Element> {
-        let button_text = "Create team".to_owned();
-        let create_button = if UserWorkspaces::as_ref(app).num_joinable_teams() == 0 {
-            appearance
-                .ui_builder()
-                .button(
-                    ButtonVariant::Accent,
-                    self.mouse_state_handles
-                        .create_team_button_mouse_state
-                        .clone(),
-                )
-                .with_style(UiComponentStyles {
-                    font_color: Some(
-                        appearance
-                            .theme()
-                            .main_text_color(appearance.theme().accent())
-                            .into_solid(),
-                    ),
-                    font_weight: Some(Weight::Medium),
-                    height: Some(38.),
-                    font_size: Some(14.),
-                    ..Default::default()
-                })
-                .with_centered_text_label(button_text)
-                .build()
-                .with_cursor(Cursor::PointingHand)
-                .on_click(move |ctx, _, _| {
-                    ctx.dispatch_typed_action(DriveIndexAction::OpenTeamSettingsPage)
-                })
-                .finish()
-        } else {
-            appearance
-                .ui_builder()
-                .button(
-                    ButtonVariant::Secondary,
-                    self.mouse_state_handles
-                        .create_team_button_mouse_state
-                        .clone(),
-                )
-                .with_style(UiComponentStyles {
-                    font_weight: Some(Weight::Medium),
-                    height: Some(38.),
-                    font_size: Some(14.),
-                    ..Default::default()
-                })
-                .with_centered_text_label(button_text)
-                .build()
-                .with_cursor(Cursor::PointingHand)
-                .on_click(move |ctx, _, _| {
-                    ctx.dispatch_typed_action(DriveIndexAction::OpenTeamSettingsPage)
-                })
-                .finish()
-        };
-
-        Container::new(create_button)
-            .with_margin_top(16.)
-            .with_margin_left(INDEX_CONTENT_MARGIN_LEFT)
-            .with_margin_right(INDEX_CONTENT_MARGIN_LEFT)
-            .with_margin_bottom(20.)
-            .finish()
-    }
-
     fn render_join_discoverable_team_section(
         &self,
         show_or_separator: bool,
@@ -2308,9 +2223,8 @@ impl DriveIndex {
     ) -> Option<impl Iterator<Item = Box<dyn Element>> + use<>> {
         let mut rendered_space = vec![];
 
-        // Do not render "Create team" or "Join team" sections in the trash index
-        if (matches!(section, DriveIndexSection::CreateATeam)
-            || matches!(section, DriveIndexSection::JoinTeam))
+        // Do not render "Join team" sections in the trash index
+        if matches!(section, DriveIndexSection::JoinTeam)
             && matches!(self.index_variant, DriveIndexVariant::Trash)
         {
             return None;
@@ -2391,18 +2305,11 @@ impl DriveIndex {
                                 .unwrap_or_default(),
                         );
                     }
-                    DriveIndexSection::CreateATeam => {
-                        if self.is_online(app) {
-                            rendered_space.push(self.render_create_team_section(appearance, app));
-                        }
-                    }
                     DriveIndexSection::JoinTeam => {
                         if self.is_online(app) {
-                            rendered_space.push(self.render_join_discoverable_team_section(
-                                self.should_show_join_separator(),
-                                appearance,
-                                app,
-                            ));
+                            rendered_space.push(
+                                self.render_join_discoverable_team_section(false, appearance, app),
+                            );
                         }
                     }
                 }
