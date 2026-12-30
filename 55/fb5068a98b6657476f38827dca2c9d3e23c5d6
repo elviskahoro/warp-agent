@@ -1,0 +1,18 @@
+AGENTS.md
+  h_2de9cc37cded86 75-76
+warp/app/src/keyboard.rs
+  h_2de9cc37cded86 35-66,70-89
+warp/app/src/keyboard_tests.rs
+  h_2de9cc37cded86 5-8,76-87
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "55fb5068a98b6657476f38827dca2c9d3e23c5d6",
+  "prompts": {},
+  "humans": {
+    "h_2de9cc37cded86": {
+      "author": "elvis kahoro <github@elvis.ai>"
+    }
+  }
+}
