@@ -9220,6 +9220,36 @@ fn test_input_mode_setting_methods() {
     });
 }
 
+#[test]
+fn test_cmd_enter_switches_to_ai_mode_without_agent_view() {
+    App::test((), |mut app| async move {
+        // Builds without AgentView (e.g. embedded OSS) have no terminal-level
+        // cmd-enter binding, so the focused input must switch modes itself.
+        let _agent_view = FeatureFlag::AgentView.override_enabled(false);
+        initialize_app(&mut app);
+
+        let terminal = add_window_with_bootstrapped_terminal(
+            &mut app, None, /* history_file_commands */
+            None,
+        )
+        .await;
+        let input = terminal.read(&app, |terminal, _| terminal.input().clone());
+
+        input.update(&mut app, |input, ctx| {
+            input.set_input_mode_terminal(true, ctx);
+            input.input_cmd_enter(ctx);
+        });
+
+        let config = input.read(&app, |input, _| {
+            app.read_model(input.ai_input_model(), |ai_input, _| {
+                ai_input.input_config()
+            })
+        });
+        assert_eq!(config.input_type, InputType::AI);
+        assert!(config.is_locked, "cmd-enter should lock input to AI mode");
+    });
+}
+
 fn run_input_mode_prefix_test(udi_enabled: bool, input_type: InputType) {
     let input_prefix = match input_type {
         InputType::Shell => super::TERMINAL_INPUT_PREFIX,

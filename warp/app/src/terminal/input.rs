@@ -14359,6 +14359,15 @@ impl Input {
                         .as_ref(ctx)
                         .active_commands()
                         .find_map(|(_, command)| {
+                            // `/agent` (the default cmd-enter binding) enters the
+                            // agent view, which doesn't exist without AgentView;
+                            // skip it there so cmd-enter falls through to the
+                            // AI-mode switch below instead of a dead end.
+                            if !FeatureFlag::AgentView.is_enabled()
+                                && command.name == commands::AGENT.name
+                            {
+                                return None;
+                            }
                             let binding = keybinding_name_to_normalized_string(command.name, ctx)?;
                             (binding == CMD_ENTER_KEYBINDING).then_some(command)
                         })
@@ -14375,6 +14384,17 @@ impl Input {
                 // remote/cloud cases here; the local case falls through to the default
                 // unhandled-cmd-enter behavior (e.g. accepting a passive prompt suggestion).
                 if self.maybe_route_ai_query_to_remote_target(ctx) {
+                    return;
+                }
+
+                // Regular Warp (AgentView builds) binds cmd-enter at the terminal
+                // level (`StartNewAgentConversation` / `SetInputModeAgent` in
+                // `terminal/view/init.rs`). Those fixed bindings are gated on
+                // `FeatureFlag::AgentView`, so in builds without AgentView
+                // (e.g. the embedded OSS stack) cmd-enter on the focused input
+                // must itself switch the input to AI mode, matching upstream.
+                if !FeatureFlag::AgentView.is_enabled() && !self.is_locked_in_ai_mode(ctx) {
+                    self.set_input_mode_agent(true, ctx);
                     return;
                 }
 
