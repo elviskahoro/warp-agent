@@ -1,0 +1,14 @@
+warp/script/macos/bundle
+  h_2de9cc37cded86 437-441
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "8a1d80f6c3d111d746c75ec1dce7f313b26b215f",
+  "prompts": {},
+  "humans": {
+    "h_2de9cc37cded86": {
+      "author": "elvis kahoro <github@elvis.ai>"
+    }
+  }
+}
