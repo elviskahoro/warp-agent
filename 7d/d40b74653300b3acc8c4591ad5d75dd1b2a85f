@@ -1,0 +1,16 @@
+warp/app/src/drive/index.rs
+  h_2de9cc37cded86 149,728,2226-2227,2310-2312
+warp/app/src/drive/panel_tests.rs
+  h_2de9cc37cded86 63-64
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "7dd40b74653300b3acc8c4591ad5d75dd1b2a85f",
+  "prompts": {},
+  "humans": {
+    "h_2de9cc37cded86": {
+      "author": "elvis kahoro <github@elvis.ai>"
+    }
+  }
+}
