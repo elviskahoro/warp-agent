@@ -20,6 +20,28 @@ Embedded stack: `warp/` + `turso/` + `dbos-rust/` subtrees (see `docs/maintainer
 
 Skill for agents: **`dbos-turso-compat-check`** (`.agents/skills/dbos-turso-compat-check/SKILL.md`). Production wiring of DBOS into `warp/` is separate from this check.
 
+## Secrets (Infisical) & Linear — read before hunting for keys
+
+**Do not conclude a secret is missing from a root-only Infisical search.** In Conductor cloud workspaces the Infisical machine token for the **AI project** is injected as `INFISICAL_TOKEN_AI` + `INFISICAL_PROJECT_ID_AI`, and most secrets live in **folders**, not the root — a root `export`/`secrets get` shows none of them. The personal folder is **`/elviskahoro`** (seen via `infisical secrets folders get --path /`); `LINEAR_API_KEY` lives at `/elviskahoro` in `dev`, not at `/`.
+
+Before saying any key is absent, search folders (names only, never print values):
+
+```bash
+infisical secrets folders get --token "$INFISICAL_TOKEN_AI" --projectId "$INFISICAL_PROJECT_ID_AI" --env dev --path / -o json
+infisical export --token "$INFISICAL_TOKEN_AI" --projectId "$INFISICAL_PROJECT_ID_AI" --env dev --path /elviskahoro --format json \
+  | python3 -c "import sys,json; print([x['key'] for x in json.load(sys.stdin)])"
+```
+
+**Linear:** use Elvis's Python SDK **`gtm-linear`** ([elviskahoro/sdk-python-linear](https://github.com/elviskahoro/sdk-python-linear), PyPI `gtm-linear`) + Infisical — **not** the TypeScript `@linear/sdk`, not the web UI, not the (often unavailable) Linear MCP read tools. `script/linear_token.sh` (mirrors `script/rwx_token.sh`) exports `LINEAR_API_KEY` from Infisical path `/elviskahoro`; `script/linear/issue.py` fetches an issue via `LinearClient` + `LinearQueries.get_issue`:
+
+```bash
+python3 -m venv script/linear/.venv && script/linear/.venv/bin/pip install -r script/linear/requirements.txt  # once
+source "$(git rev-parse --show-toplevel)/script/linear_token.sh" || exit 1
+script/linear/.venv/bin/python script/linear/issue.py MSG-3419
+```
+
+Never commit keys, never print secret values, and never invent placeholder tokens. If a key genuinely isn't in any folder, say which paths/envs you searched.
+
 ## RWX skills
 
 Installed in `.agents/skills/` (from `rwx-cloud/skills`, pinned in `skills-lock.json`): `rwx`, `migrate-from-gha`, `review-gha-migration`. Read **`rwx`** before editing anything under `.rwx/`; run `rwx lint` on every config change. Agent dispatch and Blaze sandboxes: `docs/agent-dispatch.md`, `.rwx/sandbox.yml`, `.rwx/agent-run.yml`.

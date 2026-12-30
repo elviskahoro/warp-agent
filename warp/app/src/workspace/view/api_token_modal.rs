@@ -9,18 +9,20 @@ use std::path::PathBuf;
 use pathfinder_color::ColorU;
 use pathfinder_geometry::vector::vec2f;
 use warp_core::ui::appearance::Appearance;
-use warp_core::ui::theme::color::internal_colors;
 use warp_core::ui::theme::Fill;
+use warp_core::ui::theme::color::internal_colors;
 use warpui::elements::{
-    Align, Border, ChildView, ConstrainedBox, Container, CornerRadius, CrossAxisAlignment,
-    DropShadow, Flex, MainAxisAlignment, MainAxisSize, MouseStateHandle, OffsetPositioning,
-    ParentAnchor, ParentElement, ParentOffsetBounds, Radius, Shrinkable, Stack,
+    Align, Border, ChildAnchor, ChildView, ConstrainedBox, Container, CornerRadius,
+    CrossAxisAlignment, DropShadow, Flex, MainAxisAlignment, MainAxisSize, MouseStateHandle,
+    OffsetPositioning, ParentAnchor, ParentElement, ParentOffsetBounds, Radius, Shrinkable, Stack,
 };
 use warpui::fonts::Weight;
 use warpui::platform::Cursor;
 use warpui::ui_components::button::ButtonVariant;
 use warpui::ui_components::components::{UiComponent, UiComponentStyles};
-use warpui::{AppContext, Entity, SingletonEntity, TypedActionView, View, ViewContext, ViewHandle};
+use warpui::{
+    AppContext, Element, Entity, SingletonEntity, TypedActionView, View, ViewContext, ViewHandle,
+};
 
 use crate::editor::{
     EditorView, PropagateAndNoOpNavigationKeys, SingleLineEditorOptions, TextOptions,
@@ -78,8 +80,12 @@ pub fn save_provider_token(provider: &str, token: &str) -> Result<PathBuf, Strin
         use std::os::unix::fs::PermissionsExt;
         let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600));
     }
-    std::env::set_var("WARP_LLM_PROVIDER", provider);
-    std::env::set_var(key_env, token);
+    // SAFETY: best-effort mirror into this process; the env file above is
+    // the durable store the gateway reads on restart.
+    unsafe {
+        std::env::set_var("WARP_LLM_PROVIDER", provider);
+        std::env::set_var(key_env, token);
+    }
     Ok(path)
 }
 
@@ -309,8 +315,8 @@ impl ApiTokenModal {
         .with_border(Border::all(1.).with_border_fill(theme.outline()))
         .with_drop_shadow(DropShadow::default())
         .with_uniform_padding(PADDING)
-        .with_width(MODAL_WIDTH)
         .finish();
+        let card = ConstrainedBox::new(card).with_width(MODAL_WIDTH).finish();
 
         let mut modal = Stack::new();
         modal.add_child(card);
