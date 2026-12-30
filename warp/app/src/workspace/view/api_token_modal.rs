@@ -315,8 +315,8 @@ impl ApiTokenModal {
         .with_border(Border::all(1.).with_border_fill(theme.outline()))
         .with_drop_shadow(DropShadow::default())
         .with_uniform_padding(PADDING)
-        .with_width(MODAL_WIDTH)
         .finish();
+        let card = ConstrainedBox::new(card).with_width(MODAL_WIDTH).finish();
 
         let mut modal = Stack::new();
         modal.add_child(card);
