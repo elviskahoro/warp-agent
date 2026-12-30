@@ -1,0 +1,32 @@
+docs/rust-embedded-server.md
+  h_2de9cc37cded86 43,47-63,71-72,76-79
+gateway/src/drive_store.rs
+  h_2de9cc37cded86 26-29,38-41,51-54,65-86,95-103,154-160,167-176,180-222,228,232,237,243,247,253,268,272,277,290,294,310,313,316,319,335,345,355,368,373-381,400-401,414,438-439,467-468,481,499-500,513,538-539,586-593,602-603,613,617,626,630,655-656,678-1172,1183-1184,1186,1204-1205,1207
+gateway/src/graphql_embedded.rs
+  h_2de9cc37cded86 253,256,259-269
+gateway/src/graphql_fixtures.rs
+  h_2de9cc37cded86 47-75,84-99,104-110,117,327-388,424-425
+gateway/src/graphql_smoke.rs
+  h_2de9cc37cded86 238-417
+gateway/src/lib.rs
+  h_2de9cc37cded86 12-13
+gateway/src/llm_provider.rs
+  h_2de9cc37cded86 1-154
+gateway/src/local_mutations.rs
+  h_2de9cc37cded86 1-963
+gateway/src/overrides.rs
+  h_2de9cc37cded86 88-268
+gateway/src/schema_build.rs
+  h_2de9cc37cded86 29,106-116,120,295-308
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "c7a16897462a10b422afbc5477223bc175eeaa3d",
+  "prompts": {},
+  "humans": {
+    "h_2de9cc37cded86": {
+      "author": "elvis kahoro <github@elvis.ai>"
+    }
+  }
+}
