@@ -80,8 +80,38 @@ pub fn resolve_with<F: Fn(&str) -> Option<String>>(get: F) -> LlmGatewayConfig {
     }
 }
 
+/// `KEY=value` lines saved by the Warp client's "Connect provider" modal
+/// (`~/.warp-embedded/llm-provider.env`). Env vars always win over the file.
+fn saved_file_env() -> std::collections::HashMap<String, String> {
+    let mut map = std::collections::HashMap::new();
+    let Some(home) = std::env::var_os("HOME") else {
+        return map;
+    };
+    let path = std::path::PathBuf::from(home)
+        .join(".warp-embedded")
+        .join("llm-provider.env");
+    let Ok(contents) = std::fs::read_to_string(path) else {
+        return map;
+    };
+    for line in contents.lines() {
+        if let Some((k, v)) = line.split_once('=') {
+            let v = v.trim();
+            if !v.is_empty() {
+                map.insert(k.trim().to_string(), v.to_string());
+            }
+        }
+    }
+    map
+}
+
 pub fn resolve() -> LlmGatewayConfig {
-    resolve_with(|k| std::env::var(k).ok().filter(|v| !v.is_empty()))
+    let saved = saved_file_env();
+    resolve_with(|k| {
+        std::env::var(k)
+            .ok()
+            .filter(|v| !v.is_empty())
+            .or_else(|| saved.get(k).cloned())
+    })
 }
 
 /// Model choices offered in the LLM picker when a provider key is configured.
