@@ -218,6 +218,27 @@ const ADEBERRY_BRIGHT_COLORS: AnsiColors = AnsiColors::new(
     AnsiColor::from_u32(0xFFFFFFFF),
 );
 
+const MONOKAI_PRO_SPECTRUM_NORMAL_COLORS: AnsiColors = AnsiColors::new(
+    AnsiColor::from_u32(0x222222FF),
+    AnsiColor::from_u32(0xFC618DFF),
+    AnsiColor::from_u32(0x7BD88FFF),
+    AnsiColor::from_u32(0xFCE566FF),
+    AnsiColor::from_u32(0x6AB0F3FF),
+    AnsiColor::from_u32(0x948AE3FF),
+    AnsiColor::from_u32(0x5AD4E6FF),
+    AnsiColor::from_u32(0xF7F1FFFF),
+);
+const MONOKAI_PRO_SPECTRUM_BRIGHT_COLORS: AnsiColors = AnsiColors::new(
+    AnsiColor::from_u32(0x69676CFF),
+    AnsiColor::from_u32(0xFC618DFF),
+    AnsiColor::from_u32(0x7BD88FFF),
+    AnsiColor::from_u32(0xFCE566FF),
+    AnsiColor::from_u32(0x6AB0F3FF),
+    AnsiColor::from_u32(0x948AE3FF),
+    AnsiColor::from_u32(0x5AD4E6FF),
+    AnsiColor::from_u32(0xF7F1FFFF),
+);
+
 pub(super) fn light_mode_colors() -> TerminalColors {
     TerminalColors::new(LIGHT_MODE_NORMAL_COLORS, LIGHT_MODE_BRIGHT_COLORS)
 }
@@ -258,6 +279,13 @@ pub(super) fn adeberry_colors() -> TerminalColors {
     TerminalColors::new(ADEBERRY_NORMAL_COLORS, ADEBERRY_BRIGHT_COLORS)
 }
 
+pub(super) fn monokai_pro_spectrum_colors() -> TerminalColors {
+    TerminalColors::new(
+        MONOKAI_PRO_SPECTRUM_NORMAL_COLORS,
+        MONOKAI_PRO_SPECTRUM_BRIGHT_COLORS,
+    )
+}
+
 /// Default bundled themes
 pub fn dark_theme() -> WarpTheme {
     WarpTheme::new(
@@ -269,6 +297,19 @@ pub fn dark_theme() -> WarpTheme {
         dark_mode_colors(),
         None,
         Some("Dark".to_string()),
+    )
+}
+
+pub(super) fn monokai_pro_spectrum() -> WarpTheme {
+    WarpTheme::new(
+        Fill::Solid(ColorU::from_u32(0x222222FF)),
+        ColorU::from_u32(0xF7F1FFFF),
+        Fill::Solid(ColorU::from_u32(0xBAB6C0FF)),
+        None,
+        Some(Details::Darker),
+        monokai_pro_spectrum_colors(),
+        None,
+        Some("Monokai Pro Spectrum".to_string()),
     )
 }
 

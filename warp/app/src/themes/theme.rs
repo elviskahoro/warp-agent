@@ -49,6 +49,8 @@ pub enum ThemeKind {
     #[schemars(description = "Phenomenon")]
     Phenomenon,
     #[default]
+    #[schemars(description = "Monokai Pro Spectrum")]
+    MonokaiProSpectrum,
     #[schemars(description = "Dark")]
     Dark,
     #[schemars(description = "Dracula")]
@@ -130,6 +132,7 @@ impl std::fmt::Display for ThemeKind {
             ThemeKind::Phenomenon => "Phenomenon",
             ThemeKind::SolarFlare => "Solar Flare",
             ThemeKind::Adeberry => "Adeberry",
+            ThemeKind::MonokaiProSpectrum => "Monokai Pro Spectrum",
             ThemeKind::SentReferralReward => "Warp Referral",
             ThemeKind::ReceivedReferralReward => "Referred to Warp",
             ThemeKind::Custom(custom_theme) => custom_theme.name.as_str(),
@@ -470,6 +473,7 @@ impl WarpThemeConfig {
                 ThemeKind::ReceivedReferralReward,
                 received_referral_reward(),
             ),
+            (ThemeKind::MonokaiProSpectrum, monokai_pro_spectrum()),
             (ThemeKind::Dark, dark_theme()),
             (ThemeKind::Light, light_theme()),
             (ThemeKind::SolarizedDark, solarized_dark()),
@@ -556,7 +560,7 @@ impl Default for SelectedSystemThemes {
     fn default() -> Self {
         Self {
             light: ThemeKind::Light,
-            dark: ThemeKind::Dark,
+            dark: ThemeKind::MonokaiProSpectrum,
         }
     }
 }
