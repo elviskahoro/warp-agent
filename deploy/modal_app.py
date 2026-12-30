@@ -37,7 +37,9 @@ runs_volume = modal.Volume.from_name("warp-runs", create_if_missing=True)
 @app.function(
     secrets=[modal.Secret.from_name("warp-server")],
     volumes={"/data": runs_volume},
-    min_containers=1,
+    # No min_containers: scale to zero when idle (MSG-3419 — Modal warned the
+    # pinned warm container in warp-server (main) was inactive and costing).
+    # Tradeoff: first request after idle pays a cold start (image + server boot).
     max_containers=1,
     timeout=24 * 3600,
 )
