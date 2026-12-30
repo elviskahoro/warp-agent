@@ -72,6 +72,8 @@ Optional repo variables: **`WARP_CI_LINUX_RUNNER`** (default `depot-ubuntu-24.04
 
 Skill for agents: **`depot-download-warp-dmg`** (`.agents/skills/depot-download-warp-dmg/SKILL.md`) — Depot CI status, artifact download (ZIP → unzip → `warp.dmg`), GHA vs Depot pitfalls.
 
+**Agents: we build with Depot — always.** Build, test, and verify Warp app changes through Depot CI (`warp-dagger-depot`, below) or by pushing and watching that workflow; do not spend turns on local `cargo build` / `cargo test` for the Warp app. Local toolchains here are unreliable for it (e.g. Homebrew `protoc`/abseil dylib version mismatch breaks `warp_multi_agent_api`'s build script before any app code compiles) — a local cargo failure is an environment fact, not a code result, and not a reason to stop. The local-Mac build below is a fallback only when the user explicitly asks for a local build.
+
 **Dagger module:** `warp-macos` (`dagger.toml`) — `dagger check` / `dagger check --warp-macos` runs `workspaceLayout` on Linux; the Xcode bundle is **macOS-only** via `build_warp_macos_host.sh` → `.context/out/warp.dmg`.
 
 **Agents / developers:**
