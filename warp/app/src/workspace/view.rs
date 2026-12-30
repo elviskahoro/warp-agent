@@ -1,5 +1,6 @@
 pub(crate) mod agent_cli_launch_modal;
 pub(crate) mod auto_handoff_sleep_modal;
+mod api_token_modal;
 mod build_plan_migration_modal;
 pub(crate) mod chatgpt_plan_modal;
 pub(crate) mod cloud_agent_capacity_modal;
@@ -513,6 +514,7 @@ use crate::workspace::view::agent_cli_launch_modal::{
 use crate::workspace::view::auto_handoff_sleep_modal::{
     AutoHandoffSleepModal, AutoHandoffSleepModalEvent,
 };
+use crate::workspace::view::api_token_modal::{ApiTokenModal, ApiTokenModalEvent};
 use crate::workspace::view::build_plan_migration_modal::{
     BuildPlanMigrationModal, BuildPlanMigrationModalEvent,
 };
@@ -1127,6 +1129,7 @@ pub struct Workspace {
     ai_assistant_close_warm_welcome_mouse_state_handle: MouseStateHandle,
     auth_override_warning_modal: ViewHandle<AuthOverrideWarningModal>,
     require_login_modal: ViewHandle<AuthView>,
+    api_token_modal: ViewHandle<ApiTokenModal>,
     workflow_modal: ViewHandle<WorkflowModal>,
     prompt_editor_modal: ViewHandle<PromptEditorModal>,
     agent_toolbar_editor_modal: ViewHandle<AgentToolbarEditorModal>,
@@ -1848,6 +1851,14 @@ impl Workspace {
         });
 
         require_login_modal
+    }
+
+    fn build_api_token_modal(ctx: &mut ViewContext<Self>) -> ViewHandle<ApiTokenModal> {
+        let api_token_modal = ctx.add_typed_action_view(ApiTokenModal::new);
+        ctx.subscribe_to_view(&api_token_modal, move |me, _, event, ctx| {
+            me.handle_api_token_modal_event(event, ctx);
+        });
+        api_token_modal
     }
 
     fn build_auth_override_warning_modal(
@@ -3039,6 +3050,7 @@ impl Workspace {
         );
 
         let require_login_modal = Self::build_require_login_modal(ctx);
+        let api_token_modal = Self::build_api_token_modal(ctx);
 
         let auth_override_warning_modal = Self::build_auth_override_warning_modal(ctx);
 
@@ -3514,6 +3526,7 @@ impl Workspace {
             suggested_rule_modal,
             build_plan_migration_modal,
             require_login_modal,
+            api_token_modal,
             workflow_modal,
             theme_creator_modal,
             theme_deletion_modal,
@@ -6795,6 +6808,9 @@ impl Workspace {
                 self.require_login_modal.update(ctx, |modal, ctx| {
                     modal.start_sign_in(ctx);
                 });
+            }
+            LeftPanelEvent::ConnectProviderRequested => {
+                self.open_api_token_modal(ctx);
             }
         }
     }
@@ -11588,6 +11604,21 @@ impl Workspace {
         }
     }
 
+    fn handle_api_token_modal_event(
+        &mut self,
+        event: &ApiTokenModalEvent,
+        ctx: &mut ViewContext<Self>,
+    ) {
+        match event {
+            ApiTokenModalEvent::Close | ApiTokenModalEvent::Saved => {
+                if matches!(event, ApiTokenModalEvent::Close) {
+                    self.current_workspace_state.is_api_token_modal_open = false;
+                }
+                ctx.notify();
+            }
+        }
+    }
+
     fn handle_theme_creator_modal_event(
         &mut self,
         event: &ThemeCreatorModalEvent,
@@ -14958,6 +14989,13 @@ impl Workspace {
         self.close_all_overlays(ctx);
         self.current_workspace_state.is_require_login_modal_open = true;
         ctx.focus(&self.require_login_modal);
+        ctx.notify();
+    }
+
+    fn open_api_token_modal(&mut self, ctx: &mut ViewContext<Self>) {
+        self.close_all_overlays(ctx);
+        self.current_workspace_state.is_api_token_modal_open = true;
+        ctx.focus(&self.api_token_modal);
         ctx.notify();
     }
 
@@ -24078,7 +24116,9 @@ impl Workspace {
                 entry_focus: GlobalSearchEntryFocus::Results,
             });
         }
-        if *WarpDriveSettings::as_ref(ctx).enable_warp_drive {
+        if *WarpDriveSettings::as_ref(ctx).enable_warp_drive
+            || warp_core::channel::ChannelState::is_embedded_warp_stack()
+        {
             views.push(ToolPanelView::WarpDrive);
         }
         views
@@ -27575,6 +27615,10 @@ impl View for Workspace {
 
         if self.current_workspace_state.is_require_login_modal_open {
             stack.add_child(ChildView::new(&self.require_login_modal).finish());
+        }
+
+        if self.current_workspace_state.is_api_token_modal_open {
+            stack.add_child(ChildView::new(&self.api_token_modal).finish());
         }
 
         if self.current_workspace_state.is_auth_override_modal_open {

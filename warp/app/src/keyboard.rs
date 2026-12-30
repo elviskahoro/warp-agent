@@ -32,9 +32,61 @@ impl UserDefinedKeybinding {
 
 const KEYBINDINGS_FILE_NAME: &str = "keybindings.yaml";
 
+/// Default keybindings seeded into `keybindings.yaml` on first run of the
+/// OSS channel when no user file exists yet. These mirror a real Warp
+/// (Stable) user's customized `~/.warp/keybindings.yaml`, so the OSS fork
+/// starts from the same shortcuts instead of upstream defaults. `"none"`
+/// removes that action's upstream default binding. Once seeded, the file
+/// is the user's own copy and later edits here no longer propagate.
+pub const DEFAULT_OSS_KEYBINDINGS: &[(&str, &str)] = &[
+    ("pane_group:add_down", "shift-cmd-D"),
+    ("workspace:activate_prev_tab", "cmd-1"),
+    ("terminal:bookmark_selected_block", "none"),
+    ("workspace:toggle_agent_management_view", "shift-cmd-B"),
+    ("terminal:copy_outputs", "cmd-c"),
+    ("terminal:toggle_teams_modal", "none"),
+    ("input:open_completion_suggestions", "tab"),
+    ("workspace:activate_first_tab", "none"),
+    ("workspace:activate_second_tab", "none"),
+    ("workspace:toggle_command_palette", "shift-cmd-P"),
+    ("workspace:toggle_vertical_tabs_panel", "cmd-s"),
+    ("workspace:toggle_project_explorer", "shift-cmd-E"),
+    ("terminal:copy_commands", "alt-cmd-c"),
+    ("workspace:toggle_ai_assistant", "none"),
+    ("workflowview:save", "none"),
+    ("workspace:toggle_navigation_palette", "none"),
+    ("pane_group:add_up", "none"),
+    ("input:toggle_workflows", "shift-cmd-W"),
+    ("workspace:activate_next_tab", "cmd-2"),
+    ("terminal:clear_blocks", "cmd-r"),
+    ("terminal:copy", "shift-cmd-C"),
+    ("workspace:close_window", "none"),
+    ("workspace:toggle_warp_drive", "cmd-b"),
+];
+
 /// Load all stored custom keybindings into the UI framework so that they are used
 #[cfg(not(test))]
 pub fn load_custom_keybindings(app: &mut AppContext) {
+    // OSS first run: seed the fork defaults so they persist as the user's
+    // own keybindings.yaml (survives later single-binding edits).
+    if read_custom_keybindings().is_none()
+        && !keybinding_file_path().exists()
+        && warp_core::channel::ChannelState::channel() == warp_core::channel::Channel::Oss
+    {
+        let seeded = CustomKeybindings(
+            DEFAULT_OSS_KEYBINDINGS
+                .iter()
+                .map(|(name, trigger)| {
+                    (
+                        (*name).to_string(),
+                        PersistedTrigger((*trigger).to_string()),
+                    )
+                })
+                .collect(),
+        );
+        save_custom_keybindings(seeded);
+    }
+
     if let Some(keybindings) = read_custom_keybindings() {
         for (name, trigger) in keybindings.0 {
             let keybinding_type = UserDefinedKeybinding::try_from(trigger.clone());
