@@ -156,11 +156,13 @@ fn apply_ui_customization_settings(
         );
     });
 
+    // Embedded stack always ships Drive; terminal-mode defaults must not
+    // persist `false` and hide workflows/notebooks on the local gateway.
+    let show_warp_drive = ui.show_warp_drive
+        || warp_core::channel::ChannelState::is_embedded_warp_stack();
     WarpDriveSettings::handle(app).update(app, |settings, ctx| {
         report_if_error!(
-            settings
-                .enable_warp_drive
-                .set_value(ui.show_warp_drive, ctx)
+            settings.enable_warp_drive.set_value(show_warp_drive, ctx)
         );
     });
 

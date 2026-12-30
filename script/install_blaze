@@ -1,7 +1,10 @@
 #!/usr/bin/env bash
 #
-# Put vendored Blaze on PATH (vendors/blaze/). Falls back to ix.dev installer
-# when no archive exists for this platform.
+# Put Blaze on PATH. Primary source is the upstream installer at
+# https://ix.dev/blaze/install (`curl -fsSL https://ix.dev/blaze | sh`),
+# pinned to vendors/blaze/VERSION. Vendored archives (vendors/blaze/) are
+# the offline fallback when the installer can't be reached.
+# Set BLAZE_REFRESH=1 to re-run the upstream installer.
 #
 # shellcheck disable=SC2034
 # BLAZE_BIN_DIR is read by callers after sourcing.
@@ -68,28 +71,36 @@ install_blaze_from_vendor() {
 }
 
 install_blaze_from_upstream() {
-  echo "⬇️  Installing blaze from ix.dev (no vendored archive for this platform)..." >&2
-  curl -fsSL https://ix.dev/blaze | sh
+  local version=""
+  if [[ -f "$VENDOR_ROOT/VERSION" ]]; then
+    version="$(tr -d '[:space:]' <"$VENDOR_ROOT/VERSION")"
+  fi
+  echo "⬇️  Installing blaze from https://ix.dev/blaze/install ..." >&2
+  if [[ -n "$version" ]]; then
+    curl -fsSL https://ix.dev/blaze | sh -s -- --version "$version"
+  else
+    curl -fsSL https://ix.dev/blaze | sh
+  fi
   BLAZE_BIN_DIR="${BLAZE_HOME:-$HOME/.blaze}/bin"
-  export PATH="$BLAZE_BIN_DIR:$PATH"
+  export BLAZE_BIN_DIR PATH="$BLAZE_BIN_DIR:$PATH"
+  [[ -x "$BLAZE_BIN_DIR/blaze" ]]
 }
 
-if [[ -n "${BLAZE_HOME:-}" ]]; then
+# Resolution order: explicit BLAZE_HOME, then an existing upstream install
+# (~/.blaze/bin), then the upstream installer, then the vendored archive.
+if [[ -n "${BLAZE_HOME:-}" && -z "${BLAZE_REFRESH:-}" && -x "$BLAZE_HOME/bin/blaze" ]]; then
   BLAZE_BIN_DIR="$BLAZE_HOME/bin"
+  export BLAZE_BIN_DIR PATH="$BLAZE_BIN_DIR:$PATH"
+elif [[ -z "${BLAZE_HOME:-}" && -z "${BLAZE_REFRESH:-}" && -x "$HOME/.blaze/bin/blaze" ]]; then
+  BLAZE_BIN_DIR="${BLAZE_HOME:-$HOME/.blaze}/bin"
+  export BLAZE_BIN_DIR PATH="$BLAZE_BIN_DIR:$PATH"
+elif install_blaze_from_upstream; then
+  :
 elif install_blaze_from_vendor; then
   :
-else
-  BLAZE_BIN_DIR="$HOME/.blaze/bin"
-  if [[ -d "$BLAZE_BIN_DIR" ]]; then
-    export PATH="$BLAZE_BIN_DIR:$PATH"
-  fi
 fi
 
 if ! command -v blaze >/dev/null 2>&1; then
-  install_blaze_from_vendor || install_blaze_from_upstream
-fi
-
-if ! command -v blaze >/dev/null 2>&1; then
-  echo "blaze not on PATH after install (expected under vendors/blaze/install/ or ~/.blaze/bin)" >&2
+  echo "blaze not on PATH after install (expected under ~/.blaze/bin or vendors/blaze/install/)" >&2
   exit 1
 fi

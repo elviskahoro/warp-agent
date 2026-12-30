@@ -2,7 +2,10 @@ use anyhow::{Ok, Result};
 use vec1::vec1;
 use warpui::keymap::Keystroke;
 
-use crate::keyboard::{PersistedTrigger, REMOVED_KEYBINDING_SERIALIZATION, UserDefinedKeybinding};
+use crate::keyboard::{
+    DEFAULT_OSS_KEYBINDINGS, PersistedTrigger, REMOVED_KEYBINDING_SERIALIZATION,
+    UserDefinedKeybinding,
+};
 
 #[test]
 fn test_short_user_defined_keybinding_to_persisted_trigger() {
@@ -68,6 +71,18 @@ fn test_removed_user_keybinding_to_persisted_trigger() {
         persisted_trigger,
         PersistedTrigger(REMOVED_KEYBINDING_SERIALIZATION.to_string())
     );
+}
+
+#[test]
+fn test_default_oss_keybindings_all_parse() {
+    assert!(!DEFAULT_OSS_KEYBINDINGS.is_empty());
+    for (name, trigger) in DEFAULT_OSS_KEYBINDINGS {
+        let parsed = UserDefinedKeybinding::try_from(PersistedTrigger((*trigger).to_string()));
+        assert!(
+            parsed.is_ok(),
+            "default binding {name}={trigger} must parse"
+        );
+    }
 }
 
 #[test]

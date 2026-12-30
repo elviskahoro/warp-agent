@@ -142,6 +142,7 @@ pub enum LeftPanelEvent {
         terminal_view_id: Option<warpui::EntityId>,
     },
     SignInRequested,
+    ConnectProviderRequested,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -259,8 +260,8 @@ impl LeftPanelView {
                 "Create an account to save and share workflows, notebooks, prompts, and more.",
             ),
             (ToolPanelView::ConversationListView, ToolPanelAvailability::RequiresAccount) => (
-                "Sign in to access Agent conversations",
-                "Create an account and enable AI to access your conversation history.",
+                "Connect an AI provider to access Agent conversations",
+                "Add a Vercel AI Gateway API token to access your conversation history. No Warp account needed.",
             ),
             (ToolPanelView::ConversationListView, ToolPanelAvailability::RequiresAi) => (
                 "Turn on AI to access Agent conversations",
@@ -320,7 +321,13 @@ impl LeftPanelView {
                     ButtonVariant::Accent,
                     self.mouse_state_handles.sign_in_button.clone(),
                 )
-                .with_text_label("Sign in".to_string())
+                .with_text_label(
+                    if self.active_view.get() == ToolPanelView::ConversationListView {
+                        "Connect provider".to_string()
+                    } else {
+                        "Sign in".to_string()
+                    },
+                )
                 .build()
                 .on_click(|ctx, _, _| {
                     ctx.dispatch_typed_action(LeftPanelAction::SignIn);
@@ -1186,7 +1193,11 @@ impl LeftPanelView {
                 }
             }
             LeftPanelAction::SignIn => {
-                ctx.emit(LeftPanelEvent::SignInRequested);
+                if self.active_view.get() == ToolPanelView::ConversationListView {
+                    ctx.emit(LeftPanelEvent::ConnectProviderRequested);
+                } else {
+                    ctx.emit(LeftPanelEvent::SignInRequested);
+                }
             }
         }
     }

@@ -9,5 +9,9 @@ https://github.com/indexable-inc/blaze/releases/tag/v0.20261222.2
 
 Checksums: `SHA256SUMS`. Version pin: `VERSION`.
 
-Refresh: `./script/vendor_blaze` (requires network). `script/install_blaze` extracts
-into `install/<triplet>/` (gitignored) on first use.
+Primary install path is upstream: `script/install_blaze` runs
+`curl -fsSL https://ix.dev/blaze | sh -s -- --version <VERSION>` (see
+https://ix.dev/blaze/install) into `${BLAZE_HOME:-~/.blaze}/bin`. These archives
+are only the offline fallback when the installer can't be reached; then
+`script/install_blaze` extracts into `install/<triplet>/` (gitignored).
+Refresh pin + archives: `./script/vendor_blaze` (requires network).

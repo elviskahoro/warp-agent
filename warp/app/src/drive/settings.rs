@@ -57,6 +57,12 @@ impl WarpDriveSettings {
     /// regardless of the user setting.
     pub fn is_warp_drive_enabled(app: &warpui::AppContext) -> bool {
         use warpui::SingletonEntity as _;
+        // Embedded stack: local account exists and Drive persists on the
+        // gateway, so terminal-mode onboarding (which defaults Drive off)
+        // must not hide it. Persisted `false` from onboarding is overridden.
+        if warp_core::channel::ChannelState::is_embedded_warp_stack() {
+            return Self::is_warp_drive_available(app);
+        }
         *Self::as_ref(app).enable_warp_drive && Self::is_warp_drive_available(app)
     }
 }

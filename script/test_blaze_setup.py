@@ -53,6 +53,16 @@ def main() -> int:
         check(os.path.isfile(path) and os.access(path, os.X_OK), f"{script} must exist and be executable")
     check(os.path.isfile(os.path.join(ROOT, ".rwx", "sandbox.yml")), "missing .rwx/sandbox.yml")
 
+    # Primary install path is the upstream installer (https://ix.dev/blaze/install),
+    # pinned to vendors/blaze/VERSION; vendored archives are the offline fallback.
+    install_blaze = open(os.path.join(ROOT, "script", "install_blaze")).read()
+    check("curl -fsSL https://ix.dev/blaze | sh" in install_blaze, "install_blaze must use the ix.dev installer")
+    check("install_blaze_from_upstream" in install_blaze, "upstream installer must be tried before vendored fallback")
+    check(
+        install_blaze.index("install_blaze_from_upstream; then") < install_blaze.index("install_blaze_from_vendor; then"),
+        "upstream installer must come before vendored fallback",
+    )
+
     blaze_vendor = os.path.join(ROOT, "vendors", "blaze")
     check(os.path.isfile(os.path.join(blaze_vendor, "VENDORED.md")), "missing vendors/blaze/VENDORED.md")
     version = open(os.path.join(blaze_vendor, "VERSION")).read().strip()

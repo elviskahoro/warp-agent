@@ -20,6 +20,28 @@ Embedded stack: `warp/` + `turso/` + `dbos-rust/` subtrees (see `docs/maintainer
 
 Skill for agents: **`dbos-turso-compat-check`** (`.agents/skills/dbos-turso-compat-check/SKILL.md`). Production wiring of DBOS into `warp/` is separate from this check.
 
+## Secrets (Infisical) & Linear — read before hunting for keys
+
+**Do not conclude a secret is missing from a root-only Infisical search.** In Conductor cloud workspaces the Infisical machine token for the **AI project** is injected as `INFISICAL_TOKEN_AI` + `INFISICAL_PROJECT_ID_AI`, and most secrets live in **folders**, not the root — a root `export`/`secrets get` shows none of them. The personal folder is **`/elviskahoro`** (seen via `infisical secrets folders get --path /`); `LINEAR_API_KEY` lives at `/elviskahoro` in `dev`, not at `/`.
+
+Before saying any key is absent, search folders (names only, never print values):
+
+```bash
+infisical secrets folders get --token "$INFISICAL_TOKEN_AI" --projectId "$INFISICAL_PROJECT_ID_AI" --env dev --path / -o json
+infisical export --token "$INFISICAL_TOKEN_AI" --projectId "$INFISICAL_PROJECT_ID_AI" --env dev --path /elviskahoro --format json \
+  | python3 -c "import sys,json; print([x['key'] for x in json.load(sys.stdin)])"
+```
+
+**Linear:** use Elvis's Python SDK **`gtm-linear`** ([elviskahoro/sdk-python-linear](https://github.com/elviskahoro/sdk-python-linear), PyPI `gtm-linear`) + Infisical — **not** the TypeScript `@linear/sdk`, not the web UI, not the (often unavailable) Linear MCP read tools. `script/linear_token.sh` (mirrors `script/rwx_token.sh`) exports `LINEAR_API_KEY` from Infisical path `/elviskahoro`; `script/linear/issue.py` fetches an issue via `LinearClient` + `LinearQueries.get_issue`:
+
+```bash
+python3 -m venv script/linear/.venv && script/linear/.venv/bin/pip install -r script/linear/requirements.txt  # once
+source "$(git rev-parse --show-toplevel)/script/linear_token.sh" || exit 1
+script/linear/.venv/bin/python script/linear/issue.py MSG-3419
+```
+
+Never commit keys, never print secret values, and never invent placeholder tokens. If a key genuinely isn't in any folder, say which paths/envs you searched.
+
 ## RWX skills
 
 Installed in `.agents/skills/` (from `rwx-cloud/skills`, pinned in `skills-lock.json`): `rwx`, `migrate-from-gha`, `review-gha-migration`. Read **`rwx`** before editing anything under `.rwx/`; run `rwx lint` on every config change. Agent dispatch and Blaze sandboxes: `docs/agent-dispatch.md`, `.rwx/sandbox.yml`, `.rwx/agent-run.yml`.
@@ -36,7 +58,7 @@ Refresh with `npx skills@1.5.6 update -p -y` (or `npx skills@1.5.6 add rwx-cloud
 
 ## Blaze dev loop
 
-[Blaze](https://ix.dev/blaze) is the fast incremental Rust compiler for day-to-day **check / build / run / test** on the **warp** fork. Release binaries live in **`vendors/blaze/archives/`** (pin: `vendors/blaze/VERSION`); `script/install_blaze` extracts on first use. Refresh with `./script/vendor_blaze`.
+[Blaze](https://ix.dev/blaze) is the fast incremental Rust compiler for day-to-day **check / build / run / test** on the **warp** fork. Installed via the upstream installer at [ix.dev/blaze/install](https://ix.dev/blaze/install) (`curl -fsSL https://ix.dev/blaze | sh`), pinned to `vendors/blaze/VERSION`; `script/install_blaze` runs it into `~/.blaze/bin` on first use (`BLAZE_REFRESH=1` re-runs it) and falls back to the vendored archives in `vendors/blaze/archives/` offline. Refresh the pin with `./script/vendor_blaze`.
 
 | Command | Purpose |
 |---------|---------|
@@ -71,6 +93,8 @@ Optional repo variables: **`WARP_CI_LINUX_RUNNER`** (default `depot-ubuntu-24.04
 **Docs:** [`docs/dagger-depot.md`](docs/dagger-depot.md), [`docs/dagger-macos-build.md`](docs/dagger-macos-build.md).
 
 Skill for agents: **`depot-download-warp-dmg`** (`.agents/skills/depot-download-warp-dmg/SKILL.md`) — Depot CI status, artifact download (ZIP → unzip → `warp.dmg`), GHA vs Depot pitfalls.
+
+**Agents: we build with Depot — always.** Build, test, and verify Warp app changes through Depot CI (`warp-dagger-depot`, below) or by pushing and watching that workflow; do not spend turns on local `cargo build` / `cargo test` for the Warp app. Local toolchains here are unreliable for it (e.g. Homebrew `protoc`/abseil dylib version mismatch breaks `warp_multi_agent_api`'s build script before any app code compiles) — a local cargo failure is an environment fact, not a code result, and not a reason to stop. The local-Mac build below is a fallback only when the user explicitly asks for a local build.
 
 **Dagger module:** `warp-macos` (`dagger.toml`) — `dagger check` / `dagger check --warp-macos` runs `workspaceLayout` on Linux; the Xcode bundle is **macOS-only** via `build_warp_macos_host.sh` → `.context/out/warp.dmg`.
 
