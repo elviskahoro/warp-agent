@@ -1,4 +1,6 @@
-use ::ai::api_keys::{CustomEndpoint, CustomEndpointSchema, validate_custom_endpoint_url};
+use ::ai::api_keys::{
+    CustomEndpoint, CustomEndpointPreset, CustomEndpointSchema, validate_custom_endpoint_url,
+};
 use warp_core::ui::appearance::{Appearance, AppearanceEvent};
 use warp_core::ui::icons::Icon;
 use warp_editor::editor::NavigationKey;
@@ -31,6 +33,8 @@ const ENDPOINT_NAME_SCROLL_POSITION_ID: &str = "custom_endpoint_name";
 const ENDPOINT_URL_SCROLL_POSITION_ID: &str = "custom_endpoint_url";
 const API_KEY_SCROLL_POSITION_ID: &str = "custom_endpoint_api_key";
 const ACTIONS_POSITION_ID: &str = "custom_endpoint_actions";
+/// Label/action index 0 of the provider-preset dropdown: no preset applied.
+const CUSTOM_PRESET_LABEL: &str = "Custom endpoint";
 
 const MODEL_ROW_SPACING: f32 = 16.;
 const REMOVE_MODEL_BUTTON_SPACING: f32 = 8.;
@@ -77,6 +81,9 @@ pub enum CustomEndpointModalAction {
     RemoveModel(usize),
     RemoveEndpoint,
     SetSchema(CustomEndpointSchema),
+    /// Pick a provider preset: 0 is "Custom endpoint", 1.. index into
+    /// `CustomEndpointPreset::all()`.
+    SetProviderPreset(usize),
 }
 
 struct ModelRow {
@@ -91,6 +98,7 @@ pub struct CustomEndpointModal {
     endpoint_url_editor: ViewHandle<EditorView>,
     api_key_editor: ViewHandle<EditorView>,
     schema_dropdown: ViewHandle<Dropdown<CustomEndpointModalAction>>,
+    provider_preset_dropdown: ViewHandle<Dropdown<CustomEndpointModalAction>>,
     schema: CustomEndpointSchema,
     model_rows: Vec<ModelRow>,
     cancel_button_mouse_state: MouseStateHandle,
@@ -212,6 +220,34 @@ impl CustomEndpointModal {
         schema_dropdown.update(ctx, |dropdown, ctx| {
             dropdown.set_selected_by_name(schema.display_name(), ctx);
         });
+        let provider_preset_dropdown = ctx.add_typed_action_view(|ctx| {
+            let mut dropdown = Dropdown::new(ctx);
+            dropdown.set_render_popup_externally(true, ctx);
+            dropdown.set_match_menu_width_to_top_bar(true, ctx);
+            let mut items = vec![DropdownItem::new(
+                CUSTOM_PRESET_LABEL,
+                CustomEndpointModalAction::SetProviderPreset(0),
+            )];
+            items.extend(
+                CustomEndpointPreset::all()
+                    .iter()
+                    .enumerate()
+                    .map(|(index, preset)| {
+                        DropdownItem::new(
+                            preset.display_name,
+                            CustomEndpointModalAction::SetProviderPreset(index + 1),
+                        )
+                    }),
+            );
+            dropdown.set_items(items, ctx);
+            dropdown
+        });
+        ctx.subscribe_to_view(&provider_preset_dropdown, |_, _, event, ctx| match event {
+            DropdownEvent::ToggleExpanded | DropdownEvent::Close => ctx.notify(),
+        });
+        provider_preset_dropdown.update(ctx, |dropdown, ctx| {
+            dropdown.set_selected_by_name(CUSTOM_PRESET_LABEL, ctx);
+        });
         let mut model_rows = Vec::new();
         if let Some(ep) = endpoint {
             for model in &ep.models {
@@ -271,6 +307,7 @@ impl CustomEndpointModal {
             endpoint_url_editor,
             api_key_editor,
             schema_dropdown,
+            provider_preset_dropdown,
             schema,
             model_rows,
             cancel_button_mouse_state: Default::default(),
@@ -368,6 +405,12 @@ impl CustomEndpointModal {
             );
         });
         self.schema = endpoint.map(|endpoint| endpoint.schema).unwrap_or_default();
+        self.provider_preset_dropdown.update(ctx, |dropdown, ctx| {
+            dropdown.set_selected_by_name(CUSTOM_PRESET_LABEL, ctx);
+        });
+        self.api_key_editor.update(ctx, |editor, ctx| {
+            editor.set_placeholder_text("e.g., sk-...", ctx);
+        });
         // Rebuild model rows
         // Old model row editors will be dropped with the modal body
         self.model_rows.clear();
@@ -510,6 +553,44 @@ impl CustomEndpointModal {
             Some(CustomEndpointModalAction::SetSchema(schema)) => schema,
             _ => self.schema,
         }
+    }
+
+    /// Applies a known-provider preset selected in the preset dropdown.
+    /// Index 0 ("Custom endpoint") and out-of-range indices are a no-op.
+    /// Fills name/URL/schema and focuses the API-key field; any key or model
+    /// text already typed is preserved.
+    fn apply_provider_preset(&mut self, index: usize, ctx: &mut ViewContext<Self>) {
+        let Some(preset) = index
+            .checked_sub(1)
+            .and_then(|preset_index| CustomEndpointPreset::all().get(preset_index))
+            .copied()
+        else {
+            return;
+        };
+        self.endpoint_name_editor.update(ctx, |editor, ctx| {
+            editor.set_buffer_text(preset.endpoint_name, ctx);
+        });
+        self.endpoint_url_editor.update(ctx, |editor, ctx| {
+            editor.set_buffer_text(preset.url, ctx);
+        });
+        self.url_has_error = false;
+        self.schema_dropdown.update(ctx, |dropdown, ctx| {
+            dropdown.set_selected_by_name(preset.schema.display_name(), ctx);
+        });
+        self.schema = preset.schema;
+        self.api_key_editor.update(ctx, |editor, ctx| {
+            editor.set_placeholder_text(preset.api_key_placeholder, ctx);
+        });
+        if let Some(example_model) = preset.example_model {
+            if let Some(first_row) = self.model_rows.first() {
+                let placeholder = format!("e.g., {example_model}");
+                first_row.name_editor.update(ctx, |editor, ctx| {
+                    editor.set_placeholder_text(&placeholder, ctx);
+                });
+            }
+        }
+        self.focus_editor(&self.api_key_editor, ctx);
+        ctx.notify();
     }
 
     fn cancel(&mut self, ctx: &mut ViewContext<Self>) {
@@ -757,7 +838,7 @@ impl View for CustomEndpointModal {
         column.add_child(
             Container::new(
                 Text::new(
-                    "Provide your endpoint details below. You can add as many models from the endpoint as you'd like and can also provide aliases for the model picker in your input.",
+                    "Pick a provider preset to fill in the endpoint details, or enter them yourself below. Then paste your API key and add as many models from the endpoint as you'd like; aliases let you rename them in the model picker.",
                     appearance.ui_font_family(),
                     LABEL_FONT_SIZE,
                 )
@@ -768,6 +849,21 @@ impl View for CustomEndpointModal {
             .with_margin_bottom(16.)
             .finish(),
         );
+        // Known-provider preset (add mode only; editing an existing endpoint
+        // must not clobber its stored name/URL with a preset pick).
+        if !is_editing {
+            column.add_child(
+                Container::new(label("Provider preset (optional)"))
+                    .with_margin_bottom(4.)
+                    .finish(),
+            );
+            column.add_child(
+                Container::new(ChildView::new(&self.provider_preset_dropdown).finish())
+                    .with_margin_bottom(16.)
+                    .finish(),
+            );
+        }
+
         // Request/response protocol
         column.add_child(
             Container::new(label("API schema"))
@@ -1055,9 +1151,16 @@ impl View for CustomEndpointModal {
         .for_single_frame()
         .finish();
 
-        // Render the schema dropdown popup at the outermost Stack level so it
-        // paints after all form content and appears on top of sibling fields.
+        // Render the dropdown popups at the outermost Stack level so they
+        // paint after all form content and appear on top of sibling fields.
         let schema_popup = self.schema_dropdown.as_ref(app).render_menu_as_overlay();
+        let preset_popup = if is_editing {
+            None
+        } else {
+            self.provider_preset_dropdown
+                .as_ref(app)
+                .render_menu_as_overlay()
+        };
         let mut outer_stack = Stack::new();
         outer_stack.add_child(
             Flex::column()
@@ -1067,6 +1170,9 @@ impl View for CustomEndpointModal {
                 .finish(),
         );
         if let Some((popup, positioning)) = schema_popup {
+            outer_stack.add_positioned_overlay_child(popup, positioning);
+        }
+        if let Some((popup, positioning)) = preset_popup {
             outer_stack.add_positioned_overlay_child(popup, positioning);
         }
         outer_stack.finish()
@@ -1105,6 +1211,9 @@ impl TypedActionView for CustomEndpointModal {
             CustomEndpointModalAction::SetSchema(schema) => {
                 self.schema = *schema;
                 ctx.notify();
+            }
+            CustomEndpointModalAction::SetProviderPreset(index) => {
+                self.apply_provider_preset(*index, ctx);
             }
         }
     }

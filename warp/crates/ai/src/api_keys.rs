@@ -151,6 +151,70 @@ impl CustomEndpointSchema {
     }
 }
 
+/// A known AI provider that can be saved as a [`CustomEndpoint`].
+///
+/// Selecting a preset in the custom-endpoint dialog pre-fills the endpoint
+/// name, URL, and schema; the user still pastes their own API key (stored in
+/// secure storage like any other custom endpoint key) and model names.
+/// `example_model` is only placeholder text for the first model row, since
+/// gateway model slugs change over time.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CustomEndpointPreset {
+    pub display_name: &'static str,
+    pub endpoint_name: &'static str,
+    pub url: &'static str,
+    pub schema: CustomEndpointSchema,
+    pub example_model: Option<&'static str>,
+    pub api_key_placeholder: &'static str,
+}
+
+impl CustomEndpointPreset {
+    pub fn all() -> &'static [Self] {
+        &[
+            Self {
+                display_name: "Vercel AI Gateway",
+                endpoint_name: "Vercel AI Gateway",
+                url: "https://ai-gateway.vercel.sh/v1",
+                schema: CustomEndpointSchema::OpenaiChatCompletions,
+                example_model: Some("anthropic/claude-sonnet-4.5"),
+                api_key_placeholder: "Paste your AI Gateway API key",
+            },
+            Self {
+                display_name: "Kilo Gateway",
+                endpoint_name: "Kilo Gateway",
+                url: "https://api.kilo.ai/api/gateway",
+                schema: CustomEndpointSchema::OpenaiChatCompletions,
+                example_model: Some("kilo-auto/free"),
+                api_key_placeholder: "Paste your Kilo API key",
+            },
+            Self {
+                display_name: "You.com",
+                endpoint_name: "You.com",
+                url: "https://api.you.com/v1",
+                schema: CustomEndpointSchema::OpenaiChatCompletions,
+                example_model: None,
+                api_key_placeholder: "Paste your You.com API key",
+            },
+            Self {
+                display_name: "Grok (xAI)",
+                endpoint_name: "Grok (xAI)",
+                url: "https://api.x.ai/v1",
+                schema: CustomEndpointSchema::OpenaiChatCompletions,
+                example_model: Some("grok-4"),
+                api_key_placeholder: "Paste your xAI API key",
+            },
+            Self {
+                display_name: "Muse (Meta)",
+                endpoint_name: "Muse (Meta)",
+                url: "https://api.meta.ai/v1",
+                schema: CustomEndpointSchema::OpenaiChatCompletions,
+                example_model: Some("muse-spark-1.3"),
+                api_key_placeholder: "Paste your Muse API key",
+            },
+        ]
+    }
+}
+
 /// Stable file-safe identity for a custom endpoint definition.
 #[derive(Clone, Debug, Eq, Hash, PartialEq, Serialize, schemars::JsonSchema)]
 #[serde(transparent)]
