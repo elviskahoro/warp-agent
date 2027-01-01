@@ -583,9 +583,11 @@ if [[ "$ARTIFACT" == "app" ]]; then
   }
   if [[ "${WARP_CI_MINIMAL_DMG:-}" == "1" ]]; then
   # Host CI rebuilds the dmg with hdiutil; only the .app is required. cargo-bundle can
-  # run out of disk while creating its own dmg (duplicate .app staging).
+  # fail while creating its DMG (duplicate .app staging). Paths are workspace-relative;
+  # this block runs under `pushd app`, so anchor checks at the workspace root.
+  app_bundle_path="${WORKSPACE_ROOT_DIR}/${BUNDLE_DIR}/${WARP_APP_NAME}.app"
   if ! bundle_app; then
-    if [[ -d "$BUNDLE_DIR/$WARP_APP_NAME.app" ]]; then
+    if [[ -d "$app_bundle_path" ]]; then
       echo "warn: cargo bundle exited non-zero after staging $WARP_APP_NAME.app; continuing for CI minimal dmg"
     else
       exit 1

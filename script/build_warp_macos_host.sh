@@ -43,10 +43,16 @@ esac
 
 rustup target add "${BUNDLE_ARCH}-apple-darwin"
 
-echo "Bundling Warp OSS (channel=oss, debug, arch=$BUNDLE_ARCH, features=$FEATURES)..."
+if [[ "${WARP_CI_MINIMAL_DMG:-}" == "1" ]]; then
+  echo "Bundling Warp OSS (channel=oss, release-cli smoke, arch=$BUNDLE_ARCH, features=$FEATURES)..."
+  BUNDLE_PROFILE_FLAG=()
+else
+  echo "Bundling Warp OSS (channel=oss, debug, arch=$BUNDLE_ARCH, features=$FEATURES)..."
+  BUNDLE_PROFILE_FLAG=(--debug)
+fi
 ./script/bundle \
   --channel oss \
-  --debug \
+  "${BUNDLE_PROFILE_FLAG[@]}" \
   --nosign \
   --nouniversal \
   --arch "$BUNDLE_ARCH" \
