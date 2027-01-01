@@ -87,6 +87,12 @@ Further reading:
 Fork on GitHub: [elviskahoro/dbos-transact-rust](https://github.com/elviskahoro/dbos-transact-rust).
 Subtree in this repo: `dbos-rust/`.
 
+**Warp OSS `cargo bundle`:** `warp-agent-engine` path-depends on `dbos-rust/crates/dbos`.
+When Cargo resolves that from `warp/`, it inherits `[workspace.package]` from `warp/Cargo.toml`,
+not `dbos-rust/`. Keep **explicit** `[package]` metadata in `dbos-rust/crates/dbos` and
+`dbos-macros` (no `edition.workspace = true`, etc.) and a **path** `dbos-macros` dep — re-apply
+after upstream subtree merges. Verify: `cd warp && cargo metadata --format-version 1 >/dev/null`.
+
 Open a Conductor workspace on the fork to merge
 [dbos-inc/dbos-transact-rust](https://github.com/dbos-inc/dbos-transact-rust) `main`:
 

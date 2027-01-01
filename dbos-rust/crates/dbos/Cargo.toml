@@ -1,16 +1,19 @@
 [package]
 name = "dbos"
 description = "Lightweight durable workflows on Postgres"
-version.workspace = true
-edition.workspace = true
-rust-version.workspace = true
-license.workspace = true
-authors.workspace = true
-repository.workspace = true
-homepage.workspace = true
-documentation.workspace = true
-keywords.workspace = true
-categories.workspace = true
+# Explicit package metadata (not `*.workspace`): `dbos` is a path dep of `warp-agent-engine`
+# outside the `dbos-rust` workspace root when built from `warp/`; Cargo then inherits
+# `[workspace.package]` from `warp/Cargo.toml`, which does not define these fields.
+version = "0.8.0-dev"
+edition = "2024"
+rust-version = "1.97"
+license = "MIT"
+authors = ["DBOS, Inc."]
+repository = "https://github.com/dbos-inc/dbos-transact-rust"
+homepage = "https://dbos.dev"
+documentation = "https://docs.rs/dbos"
+keywords = ["durable-execution", "workflow", "postgres", "orchestration", "queue"]
+categories = ["asynchronous", "database"]
 # crates.io only auto-detects a README in the package directory; the workspace one is the crate's.
 readme = "../../README.md"
 
@@ -71,7 +74,7 @@ runtime-async-global-executor = [
 [dependencies]
 # `select_step!`, behind the `macros` feature. The `=` version lock lives in the workspace
 # manifest, beside the version it locks to, so that a bump cannot move one without the other.
-dbos-macros = { workspace = true, optional = true }
+dbos-macros = { path = "../dbos-macros", version = "=0.8.0-dev", optional = true }
 # The system database layer talks to PostgreSQL directly. `AssertSqlSafe` in 0.9 means any
 # runtime-built SQL — every rendered migration — must be explicitly vouched for.
 # The runtime is not named here: each `runtime-*` feature of this crate enables `sqlx`'s own.

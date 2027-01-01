@@ -136,6 +136,18 @@ def main() -> int:
     check(out.returncode == 0, f"./script/blaze --version failed: {out.stderr.strip()}")
     check("blaze" in out.stdout, f"unexpected blaze version output: {out.stdout.strip()!r}")
 
+    # Warp dmg / cargo-bundle runs `cargo metadata` over the full app graph (incl. agent → dbos).
+    import subprocess as _sp
+
+    meta = _sp.run(
+        ["cargo", "metadata", "--format-version", "1"],
+        cwd=os.path.join(ROOT, "warp"),
+        capture_output=True,
+        text=True,
+        timeout=300,
+    )
+    check(meta.returncode == 0, f"warp cargo metadata failed (dmg CI): {meta.stderr.strip()[:500]}")
+
     print("blaze setup checks passed")
     return 0
 

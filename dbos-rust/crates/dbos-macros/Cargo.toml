@@ -1,16 +1,16 @@
 [package]
 name = "dbos-macros"
 description = "Procedural macros for DBOS Transact"
-version.workspace = true
-edition.workspace = true
-rust-version.workspace = true
-license.workspace = true
-authors.workspace = true
-repository.workspace = true
-homepage.workspace = true
-documentation.workspace = true
-keywords.workspace = true
-categories.workspace = true
+version = "0.8.0-dev"
+edition = "2024"
+rust-version = "1.97"
+license = "MIT"
+authors = ["DBOS, Inc."]
+repository = "https://github.com/dbos-inc/dbos-transact-rust"
+homepage = "https://dbos.dev"
+documentation = "https://docs.rs/dbos"
+keywords = ["durable-execution", "workflow", "postgres", "orchestration", "queue"]
+categories = ["asynchronous", "database"]
 readme = "README.md"
 
 [package.metadata.docs.rs]
