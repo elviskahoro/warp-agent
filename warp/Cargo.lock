@@ -3118,8 +3118,6 @@ dependencies = [
 [[package]]
 name = "cocoa"
 version = "0.26.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f79398230a6e2c08f5c9760610eb6924b52aa9e7950a619602baba59dcbbdbb2"
 dependencies = [
  "bitflags 2.13.0",
  "block",
@@ -3128,7 +3126,7 @@ dependencies = [
  "core-graphics 0.24.0",
  "foreign-types 0.5.0",
  "libc",
- "objc 0.2.7 (registry+https://github.com/rust-lang/crates.io-index)",
+ "objc 0.2.7",
 ]
 
 [[package]]
@@ -3148,14 +3146,12 @@ dependencies = [
 [[package]]
 name = "cocoa-foundation"
 version = "0.2.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "81411967c50ee9a1fc11365f8c585f863a22a9697c89239c452292c40ba79b0d"
 dependencies = [
  "bitflags 2.13.0",
  "block",
  "core-foundation 0.10.1 (registry+https://github.com/rust-lang/crates.io-index)",
  "core-graphics-types 0.2.0 (registry+https://github.com/rust-lang/crates.io-index)",
- "objc 0.2.7 (registry+https://github.com/rust-lang/crates.io-index)",
+ "objc 0.2.7",
 ]
 
 [[package]]

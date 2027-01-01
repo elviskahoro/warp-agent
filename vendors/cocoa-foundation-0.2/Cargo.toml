@@ -1,0 +1,30 @@
+[package]
+name = "cocoa-foundation"
+version = "0.2.1"
+edition = "2021"
+rust-version = "1.65"
+authors = ["The Servo Project Developers"]
+description = "Bindings to Cocoa Foundation for macOS"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/servo/core-foundation-rs"
+
+[package.metadata.docs.rs]
+default-target = "x86_64-apple-darwin"
+
+[lib]
+name = "cocoa_foundation"
+path = "src/lib.rs"
+
+[dependencies]
+bitflags = "2"
+block = "0.1"
+core-foundation = { version = "0.10", default-features = false }
+core-graphics-types = { version = "0.2", default-features = false }
+objc = { path = "../rust-objc" }
+
+[features]
+default = ["link"]
+link = [
+    "core-foundation/link",
+    "core-graphics-types/link",
+]
