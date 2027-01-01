@@ -14,10 +14,30 @@ use crate::runs::RunStore;
 
 pub type SharedStore = Arc<Mutex<RunStore>>;
 
-fn pty_bytes(text: &str) -> String {
+fn hex_encode(bytes: &[u8]) -> String {
+    const HEX: &[u8] = b"0123456789abcdef";
+    let mut out = String::with_capacity(bytes.len() * 2);
+    for b in bytes {
+        out.push(HEX[(b >> 4) as usize] as char);
+        out.push(HEX[(b & 15) as usize] as char);
+    }
+    out
+}
+
+/// Warp shell-integration DCS hook: ESC P $ d <hex(JSON)> ST (0x9c).
+/// The viewer only completes a block when its PTY stream carries a Precmd
+/// hook with completion metadata; plain output never finishes the block.
+fn dcs_hook(json: &str) -> Vec<u8> {
+    let mut out = vec![0x1bu8, b'P', b'$', b'd'];
+    out.extend(hex_encode(json.as_bytes()).bytes());
+    out.push(0x9c);
+    out
+}
+
+fn pty_bytes_raw(bytes: &[u8]) -> String {
     let mut raw = Vec::new();
     let mut prev: u8 = 0;
-    for b in text.bytes() {
+    for &b in bytes {
         if b == b'\n' && prev != b'\r' {
             raw.push(b'\r');
         }
@@ -46,28 +66,79 @@ fn pty_bytes(text: &str) -> String {
     format!("[{}]", nums.join(","))
 }
 
-fn ordered_event(no: i32, text: &str, run_id: &str, finished: bool) -> String {
-    if no == 0 {
-        return r#"{"OrderedTerminalEvent":{"event_no":0,"event_type":"CloudModeSetupPhaseEnded"}}"#
-            .to_string();
-    }
-    if no == 1 {
-        return r#"{"OrderedTerminalEvent":{"event_no":1,"event_type":{"CommandExecutionStarted":{"participant_id":"sharer","ai_metadata":null}}}}"#
-            .to_string();
-    }
-    if finished {
-        return format!(
-            r#"{{"OrderedTerminalEvent":{{"event_no":{no},"event_type":{{"CommandExecutionFinished":{{"next_block_id":"{run_id}-after"}}}}}}}}"#
-        );
-    }
+fn pty_event(no: i32, raw: &[u8]) -> String {
     format!(
         r#"{{"OrderedTerminalEvent":{{"event_no":{no},"event_type":{{"PtyBytesRead":{{"bytes":{}}}}}}}}}"#,
-        pty_bytes(text)
+        pty_bytes_raw(raw)
     )
 }
 
+/// Event layout mirrors a real sharer shell stream:
+/// 0 setup-ended marker (first, so the output block is not wrapped into the
+///   hidden setup-command group), 1 prompt-only Precmd, 2 started,
+/// 3 preexec, 4.. output chunks, then on terminal state a completion
+/// Precmd (this is what makes the viewer finish and render the block)
+/// and CommandExecutionFinished.
+fn ordered_event(no: i32, text: &str, prompt: &str, run_id: &str, phase: EventPhase) -> String {
+    match phase {
+        EventPhase::SetupEnded => {
+            r#"{"OrderedTerminalEvent":{"event_no":0,"event_type":"CloudModeSetupPhaseEnded"}}"#
+                .to_string()
+        }
+        EventPhase::Prompt => pty_event(
+            no,
+            &dcs_hook(r#"{"hook":"Precmd","value":{"pwd":"/","ps1":"$ ","ps1_is_encoded":false}}"#),
+        ),
+        EventPhase::Started => format!(
+            r#"{{"OrderedTerminalEvent":{{"event_no":{no},"event_type":{{"CommandExecutionStarted":{{"participant_id":"sharer","ai_metadata":null}}}}}}}}"#
+        ),
+        EventPhase::Preexec => {
+            let cmd = if prompt.is_empty() { text } else { prompt };
+            let json = format!(
+                r#"{{"hook":"Preexec","value":{{"command":"{}"}}}}"#,
+                crate::jsonlite::escape(cmd)
+            );
+            pty_event(no, &dcs_hook(&json))
+        }
+        EventPhase::Chunk => pty_event(no, text.as_bytes()),
+        EventPhase::Completion => {
+            let json = format!(
+                r#"{{"hook":"Precmd","value":{{"pwd":"/","exit_code":0,"next_block_id":"{run_id}-after"}}}}"#
+            );
+            pty_event(no, &dcs_hook(&json))
+        }
+        EventPhase::Finished => format!(
+            r#"{{"OrderedTerminalEvent":{{"event_no":{no},"event_type":{{"CommandExecutionFinished":{{"next_block_id":"{run_id}-after"}}}}}}}}"#
+        ),
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum EventPhase {
+    SetupEnded,
+    Prompt,
+    Started,
+    Preexec,
+    Chunk,
+    Completion,
+    Finished,
+}
+
+fn phase_for(no: i32, term_len: usize, terminal: bool) -> EventPhase {
+    let chunks_end = 4 + term_len as i32;
+    match no {
+        0 => EventPhase::SetupEnded,
+        1 => EventPhase::Prompt,
+        2 => EventPhase::Started,
+        3 => EventPhase::Preexec,
+        n if n < chunks_end => EventPhase::Chunk,
+        n if terminal && n == chunks_end => EventPhase::Completion,
+        _ => EventPhase::Finished,
+    }
+}
+
 fn total_events(term_len: usize, terminal: bool) -> i32 {
-    2 + term_len as i32 + if terminal { 1 } else { 0 }
+    4 + term_len as i32 + if terminal { 2 } else { 0 }
 }
 
 fn joined_message(run_id: &str, latest_event_no: i32) -> String {
@@ -121,13 +192,14 @@ async fn handle_session(mut socket: WebSocket, store: SharedStore, run_id: Strin
                 let total = total_events(term_len, terminal);
                 while next_event < total {
                     let n = next_event;
-                    let finished = terminal && n == total - 1;
-                    let text = if n >= 2 && !finished {
-                        g.runs[i].term[(n - 2) as usize].as_str()
+                    let phase = phase_for(n, term_len, terminal);
+                    let text = if phase == EventPhase::Chunk {
+                        g.runs[i].term[(n - 4) as usize].as_str()
                     } else {
                         ""
                     };
-                    to_send.push(ordered_event(n, text, &run_id, finished));
+                    let prompt = g.runs[i].prompt.clone();
+                    to_send.push(ordered_event(n, text, &prompt, &run_id, phase));
                     next_event += 1;
                 }
             }
@@ -184,5 +256,94 @@ async fn handle_session(mut socket: WebSocket, store: SharedStore, run_id: Strin
             Message::Close(_) => break,
             _ => {}
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // Decode our literals-only LZ4 block (4-byte LE size, then one token
+    // sequence) back to the raw PTY bytes.
+    fn decode_pty_event(event: &str) -> Vec<u8> {
+        let start = event.find("\"bytes\":[").unwrap() + "\"bytes\":[".len();
+        let end = event.find(']').unwrap();
+        let nums: Vec<u8> = event[start..end]
+            .split(',')
+            .map(|s| s.parse().unwrap())
+            .collect();
+        let size = u32::from_le_bytes(nums[0..4].try_into().unwrap()) as usize;
+        let mut pos = 4;
+        let token = nums[pos];
+        pos += 1;
+        let mut lit_len = (token >> 4) as usize;
+        if lit_len == 15 {
+            loop {
+                let b = nums[pos] as usize;
+                pos += 1;
+                lit_len += b;
+                if b < 255 {
+                    break;
+                }
+            }
+        }
+        assert_eq!(lit_len, size);
+        nums[pos..pos + lit_len].to_vec()
+    }
+
+    fn dcs_json(raw: &[u8]) -> String {
+        assert_eq!(&raw[0..4], b"\x1bP$d");
+        assert_eq!(raw[raw.len() - 1], 0x9c);
+        let hex = std::str::from_utf8(&raw[4..raw.len() - 1]).unwrap();
+        let bytes: Vec<u8> = (0..hex.len())
+            .step_by(2)
+            .map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap())
+            .collect();
+        String::from_utf8(bytes).unwrap()
+    }
+
+    #[test]
+    fn terminal_stream_carries_lifecycle_hooks() {
+        let phases: Vec<EventPhase> = (0..total_events(2, true))
+            .map(|n| phase_for(n, 2, true))
+            .collect();
+        assert_eq!(
+            phases,
+            [
+                EventPhase::SetupEnded,
+                EventPhase::Prompt,
+                EventPhase::Started,
+                EventPhase::Preexec,
+                EventPhase::Chunk,
+                EventPhase::Chunk,
+                EventPhase::Completion,
+                EventPhase::Finished,
+            ]
+        );
+
+        let prompt = ordered_event(1, "", "", "r1", EventPhase::Prompt);
+        let json = dcs_json(&decode_pty_event(&prompt));
+        assert!(json.contains(r#""hook":"Precmd""#), "{json}");
+        assert!(!json.contains("exit_code"), "{json}");
+
+        let preexec = ordered_event(3, "", "echo \"hi\"", "r1", EventPhase::Preexec);
+        let json = dcs_json(&decode_pty_event(&preexec));
+        assert!(json.contains(r#""hook":"Preexec""#), "{json}");
+        assert!(json.contains(r#"echo \"hi\""#), "{json}");
+
+        let completion = ordered_event(6, "", "", "r1", EventPhase::Completion);
+        let json = dcs_json(&decode_pty_event(&completion));
+        assert!(json.contains(r#""hook":"Precmd""#), "{json}");
+        assert!(json.contains(r#""exit_code":0"#), "{json}");
+        assert!(json.contains(r#""next_block_id":"r1-after""#), "{json}");
+
+        let finished = ordered_event(7, "", "", "r1", EventPhase::Finished);
+        assert!(finished.contains("CommandExecutionFinished"), "{finished}");
+    }
+
+    #[test]
+    fn non_terminal_stream_has_no_completion() {
+        assert_eq!(total_events(1, false), 5);
+        assert_eq!(phase_for(4, 1, false), EventPhase::Chunk);
     }
 }
