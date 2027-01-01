@@ -52,8 +52,10 @@ echo "Bundling Warp OSS (channel=oss, debug, arch=$BUNDLE_ARCH, features=$FEATUR
   --arch "$BUNDLE_ARCH" \
   --features "$FEATURES"
 
-DMG_SRC="$(find "$ROOT/warp/target" -name 'WarpOss.dmg' -type f 2>/dev/null | head -1)"
-test -n "$DMG_SRC" && test -f "$DMG_SRC"
+if [[ "${WARP_CI_MINIMAL_DMG:-}" != "1" ]]; then
+  DMG_SRC="$(find "$ROOT/warp/target" -name 'WarpOss.dmg' -type f 2>/dev/null | head -1)"
+  test -n "$DMG_SRC" && test -f "$DMG_SRC"
+fi
 
 APP="$(find "$ROOT/warp/target" -path '*/bundle/osx/WarpOss.app' -type d 2>/dev/null | head -1)"
 test -d "$APP"

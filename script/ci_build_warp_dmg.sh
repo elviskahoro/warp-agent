@@ -11,6 +11,33 @@ if [ "$(uname -s)" != "Darwin" ]; then
   exit 1
 fi
 
+ci_prep_disk_for_bundle() {
+  echo "== disk before bundle =="
+  df -h / /System/Volumes/Data 2>/dev/null || df -h
+  # Prefer repo-local temp (Depot runners often fill /var/folders during cargo-bundle staging).
+  export TMPDIR="${ROOT}/.context/ci-tmp"
+  mkdir -p "$TMPDIR"
+  if command -v brew >/dev/null 2>&1; then
+    brew cleanup -s 2>/dev/null || true
+  fi
+  if [[ "${WARP_CI_MINIMAL_DMG:-}" == "1" ]]; then
+    # Blaze preflight already ran; drop cached corpora to free GiB for duplicate .app copies.
+    rm -rf \
+      "${HOME}/.blaze/corpus" \
+      "${HOME}/.blaze/sources" \
+      "${HOME}/.blaze/store" \
+      "${HOME}/.blaze/journal" \
+      "${HOME}/.blaze/sdk-answers" \
+      "${HOME}/.blaze/proc-macro" \
+      "${HOME}/.blaze/build-script" \
+      2>/dev/null || true
+  fi
+  echo "== disk after cleanup =="
+  df -h / /System/Volumes/Data 2>/dev/null || df -h
+}
+
+ci_prep_disk_for_bundle
+
 echo "== toolchain =="
 uname -sm
 xcode-select -p

@@ -578,7 +578,22 @@ if [[ "$ARTIFACT" == "app" ]]; then
 
   pushd app > /dev/null
   echo "Building and bundling $DEFAULT_TARGET for channel $RELEASE_CHANNEL and bundle id $BUNDLE_ID with profile $CARGO_PROFILE"
-  cargo bundle --profile "$CARGO_PROFILE" --bin "$WARP_BIN" --target "$DEFAULT_TARGET" --features "$FEATURES"
+  bundle_app() {
+    cargo bundle --profile "$CARGO_PROFILE" --bin "$WARP_BIN" --target "$DEFAULT_TARGET" --features "$FEATURES"
+  }
+  if [[ "${WARP_CI_MINIMAL_DMG:-}" == "1" ]]; then
+  # Host CI rebuilds the dmg with hdiutil; only the .app is required. cargo-bundle can
+  # run out of disk while creating its own dmg (duplicate .app staging).
+  if ! bundle_app; then
+    if [[ -d "$BUNDLE_DIR/$WARP_APP_NAME.app" ]]; then
+      echo "warn: cargo bundle exited non-zero after staging $WARP_APP_NAME.app; continuing for CI minimal dmg"
+    else
+      exit 1
+    fi
+  fi
+  else
+    bundle_app
+  fi
   popd > /dev/null
 
   "$WORKSPACE_ROOT_DIR/script/macos/add_framework_rpath" "$BUNDLE_DIR/$WARP_APP_NAME.app/Contents/MacOS/$WARP_BIN"
@@ -984,6 +999,9 @@ fi
 ########################
 
 if [[ "$ARTIFACT" = app ]]; then
+  if [[ "${WARP_CI_MINIMAL_DMG:-}" == "1" ]]; then
+    echo "CI minimal dmg: skipping create-dmg (host script rebuilds with hdiutil)"
+  else
   function create_warp_dmg() {
     echo "Creating $DMG_DIR/$DMG_NAME..."
     rm "$DMG_DIR/$DMG_NAME" || true
@@ -1045,6 +1063,7 @@ if [[ "$ARTIFACT" = app ]]; then
 
     create_warp_dmg "$BUNDLE_DIR"
   fi
+  fi
 fi
 
 ##############################
@@ -1075,9 +1094,11 @@ fi
 #######################################
 
 if [[ "$ARTIFACT" = app ]]; then
-  echo "Copying dmg and app to $OUT_DIR"
+  echo "Copying app artifacts to $OUT_DIR"
   cp -R "$BUNDLE_DIR/$WARP_APP_NAME.app" "$OUT_DIR"
-  cp "$DMG_DIR/$DMG_NAME" "$OUT_DIR/$FINAL_DMG_NAME"
+  if [[ "${WARP_CI_MINIMAL_DMG:-}" != "1" && -f "$DMG_DIR/$DMG_NAME" ]]; then
+    cp "$DMG_DIR/$DMG_NAME" "$OUT_DIR/$FINAL_DMG_NAME"
+  fi
 fi
 
 # If this is being run within a GitHub action, set an output variable with the
