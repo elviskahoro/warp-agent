@@ -45,18 +45,22 @@ rustup target add "${BUNDLE_ARCH}-apple-darwin"
 
 if [[ "${WARP_CI_MINIMAL_DMG:-}" == "1" ]]; then
   echo "Bundling Warp OSS (channel=oss, release-cli smoke, arch=$BUNDLE_ARCH, features=$FEATURES)..."
-  BUNDLE_PROFILE_FLAG=()
+  ./script/bundle \
+    --channel oss \
+    --nosign \
+    --nouniversal \
+    --arch "$BUNDLE_ARCH" \
+    --features "$FEATURES"
 else
   echo "Bundling Warp OSS (channel=oss, debug, arch=$BUNDLE_ARCH, features=$FEATURES)..."
-  BUNDLE_PROFILE_FLAG=(--debug)
+  ./script/bundle \
+    --channel oss \
+    --debug \
+    --nosign \
+    --nouniversal \
+    --arch "$BUNDLE_ARCH" \
+    --features "$FEATURES"
 fi
-./script/bundle \
-  --channel oss \
-  "${BUNDLE_PROFILE_FLAG[@]}" \
-  --nosign \
-  --nouniversal \
-  --arch "$BUNDLE_ARCH" \
-  --features "$FEATURES"
 
 if [[ "${WARP_CI_MINIMAL_DMG:-}" != "1" ]]; then
   DMG_SRC="$(find "$ROOT/warp/target" -name 'WarpOss.dmg' -type f 2>/dev/null | head -1)"
