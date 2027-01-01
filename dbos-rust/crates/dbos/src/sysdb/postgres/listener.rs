@@ -217,6 +217,12 @@ impl Listener {
                 None => {
                     tracing::debug!("the notification listener reconnected");
                     self.registry.wake_all();
+                    // Back off before looking again: if the connection is
+                    // lost again immediately (e.g. the server keeps dropping
+                    // the LISTEN socket), awaiting `try_recv` returns at
+                    // once and this loop otherwise spins, waking every
+                    // waiter at full speed.
+                    crate::rt::sleep(RECONNECT_DELAY).await;
                 }
             }
         }

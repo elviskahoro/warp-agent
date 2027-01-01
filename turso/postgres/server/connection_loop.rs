@@ -73,16 +73,22 @@ where
         } else {
             tokio::select! {
                 note = notifications.recv() => {
-                    if let Some(note) = note {
-                        let response = NotificationResponse::new(
-                            note.pid,
-                            note.channel.to_string(),
-                            note.payload.to_string(),
-                        );
-                        socket
-                            .send(PgWireBackendMessage::NotificationResponse(response))
-                            .await?;
-                    }
+                    // Channel closed (sender dropped): ending the connection
+                    // task is the only safe move. `continue` here busy-loops
+                    // at 100% CPU, since `recv()` on a closed channel returns
+                    // `None` immediately, forever, and the socket never gets
+                    // read again.
+                    let Some(note) = note else {
+                        return Ok(());
+                    };
+                    let response = NotificationResponse::new(
+                        note.pid,
+                        note.channel.to_string(),
+                        note.payload.to_string(),
+                    );
+                    socket
+                        .send(PgWireBackendMessage::NotificationResponse(response))
+                        .await?;
                     continue;
                 }
                 msg = socket.next() => msg,

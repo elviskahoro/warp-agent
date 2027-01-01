@@ -39,7 +39,7 @@ tasks:
   - key: blaze
     use: rust
     run: |
-      ./script/install_blaze
+      source ./script/install_blaze
       blaze --version
       echo "$BLAZE_BIN_DIR:$HOME/.cargo/bin:$PATH" > "$RWX_ENV/PATH"
 

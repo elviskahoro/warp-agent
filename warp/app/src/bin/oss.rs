@@ -78,6 +78,72 @@ fn embedded_data_dir() -> PathBuf {
     }
 }
 
+fn sidecar_pidfile(data_dir: &std::path::Path) -> PathBuf {
+    data_dir.join("warp-server.pid")
+}
+
+#[cfg(unix)]
+fn pid_alive(pid: u32) -> bool {
+    // SAFETY: signal 0 only probes existence; no signal is delivered.
+    unsafe { libc::kill(pid as libc::pid_t, 0) == 0 }
+}
+
+#[cfg(not(unix))]
+fn pid_alive(_pid: u32) -> bool {
+    false
+}
+
+/// True when `pid` currently runs a `warp-server` binary. Guards against pid
+/// reuse killing an unrelated process that recycled a stale pidfile entry.
+fn pid_is_warp_server(pid: u32) -> bool {
+    let out = Command::new("ps")
+        .args(["-p", &pid.to_string(), "-o", "command="])
+        .output();
+    match out {
+        Ok(out) => String::from_utf8_lossy(&out.stdout).contains("warp-server"),
+        Err(_) => false,
+    }
+}
+
+/// Kill a sidecar left behind by a previous GUI run. The GUI only kills its
+/// sidecar on a clean `warp::run()` return, so a crash or SIGKILL orphans the
+/// server: it keeps holding the gateway port (so the next GUI "adopts" it and
+/// never respawns) and the data-dir DB lock, and can spin indefinitely
+/// serving nobody. A pidfile this binary wrote itself is the only thing we
+/// kill — an externally managed stack never writes one and is adopted as
+/// before.
+fn kill_stale_sidecar(data_dir: &std::path::Path) {
+    let pidfile = sidecar_pidfile(data_dir);
+    let Ok(content) = std::fs::read_to_string(&pidfile) else {
+        return;
+    };
+    let _ = std::fs::remove_file(&pidfile);
+    let Ok(pid) = content.trim().parse::<u32>() else {
+        return;
+    };
+    if pid == std::process::id() || !pid_alive(pid) || !pid_is_warp_server(pid) {
+        return;
+    }
+    eprintln!("warp-oss: killing stale embedded warp-server (pid {pid}) from previous run");
+    #[cfg(unix)]
+    {
+        // SAFETY: pid verified alive and running warp-server above.
+        unsafe {
+            libc::kill(pid as libc::pid_t, libc::SIGTERM);
+        }
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while pid_alive(pid) && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        if pid_alive(pid) {
+            // SAFETY: pid verified alive and running warp-server above.
+            unsafe {
+                libc::kill(pid as libc::pid_t, libc::SIGKILL);
+            }
+        }
+    }
+}
+
 /// Spawn the bundled warp-server sidecar unless something already serves the
 /// gateway port (externally managed stack). Waits (bounded) for the port to
 /// accept connections so first paint does not race server startup.
@@ -85,13 +151,14 @@ fn spawn_embedded_server() -> Option<Child> {
     if !embedded_enabled() {
         return None;
     }
+    let data_dir = embedded_data_dir();
+    kill_stale_sidecar(&data_dir);
     let port = gateway_port();
     if port_open(port) {
         eprintln!("warp-oss: embedded server already on port {port}, not spawning sidecar");
         return None;
     }
     let bin = find_sidecar()?;
-    let data_dir = embedded_data_dir();
     if let Err(e) = std::fs::create_dir_all(&data_dir) {
         eprintln!(
             "warp-oss: cannot create embedded data dir {}: {e}",
@@ -135,6 +202,7 @@ fn spawn_embedded_server() -> Option<Child> {
                 data_dir.display(),
                 log_path.display()
             );
+            let _ = std::fs::write(sidecar_pidfile(&data_dir), child.id().to_string());
             let deadline = Instant::now() + Duration::from_secs(60);
             while Instant::now() < deadline {
                 if port_open(port) {
@@ -178,6 +246,7 @@ fn main() -> Result<()> {
     if let Some(child) = embedded_server.as_mut() {
         let _ = child.kill();
         let _ = child.wait();
+        let _ = std::fs::remove_file(sidecar_pidfile(&embedded_data_dir()));
     }
     result
 }
