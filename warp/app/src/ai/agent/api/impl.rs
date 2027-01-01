@@ -20,6 +20,15 @@ pub async fn generate_multi_agent_output(
     team_scope: RequestTeamScope,
     cancellation_rx: futures::channel::oneshot::Receiver<()>,
 ) -> Result<ResponseStream, ConvertToAPITypeError> {
+    // Local engine (top-level `agent/` crate): chat-only, OpenAI-compatible.
+    // Opt in with WARP_AGENT_LOCAL=1; falls through to Warp cloud otherwise.
+    #[cfg(not(target_family = "wasm"))]
+    if warp_agent_engine::Config::local_routing_enabled()
+        && super::local_impl::user_query_text(&params.input).is_some()
+    {
+        return Ok(super::local_impl::generate_local_agent_output(params, cancellation_rx).await);
+    }
+
     let supported_tools = params
         .supported_tools_override
         .take()

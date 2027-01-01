@@ -1,0 +1,21 @@
+[workspace]
+
+[package]
+name = "warp-agent-engine"
+version = "0.1.0"
+edition = "2021"
+description = "Local OpenAI-compatible chat engine for Warp agent mode (chat-only v1, no tools)"
+license = "MIT"
+
+[lib]
+name = "warp_agent_engine"
+path = "src/lib.rs"
+
+[dependencies]
+dbos = { path = "../dbos-rust/crates/dbos" }
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "stream", "rustls-tls-webpki-roots"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+tokio = { version = "1", features = ["rt", "time"] }
