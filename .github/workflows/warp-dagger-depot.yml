@@ -2,7 +2,7 @@
 #
 # Same workflow runs via:
 #   - Depot CI:  depot ci run --workflow .depot/workflows/warp-dagger-depot.yml
-#   - GitHub:    push main / workflow_dispatch (copy kept in sync under .depot/workflows/)
+#   - GitHub:    workflow_dispatch only (copy kept in sync under .depot/workflows/); no auto-run on push/merge to main
 #
 # GitHub copy is DISABLED on this personal repo (disabled_manually):
 # depot-* runner labels never get picked up on github.com for personal
@@ -23,10 +23,7 @@
 name: warp-dagger-depot
 
 on:
-  workflow_dispatch:
-  push:
-    branches:
-      - main
+  workflow_dispatch:  # manual only — no auto-run on push/merge to main
 
 permissions:
   contents: read

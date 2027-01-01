@@ -10,7 +10,7 @@ Embedded stack: `warp/` + `turso/` + `dbos-rust/` subtrees (see `docs/maintainer
 Build, test, and verify every Warp app change through **Depot CI** — pipeline **`warp-dagger-depot`** (`.depot/workflows/warp-dagger-depot.yml`), via `depot ci run … --follow` or by pushing and watching that workflow (details in the Depot CI section below).
 
 - **Never** treat local `cargo build` / `cargo test` / Blaze as the build of record for the Warp app. Local toolchains here are unreliable (e.g. Homebrew `protoc`/abseil breaks build scripts before app code compiles) — a local failure is an environment fact, not a code result, and never a reason to stop.
-- **Cargo tests for `warp-core` + `warp-gateway` always run via Depot** — pipeline **`warp-rust-tests`** (`.depot/workflows/warp-rust-tests.yml`, runs `script/ci_rust_tests.sh`): `depot ci run --workflow .depot/workflows/warp-rust-tests.yml --follow`, or push to `main` (auto-runs). Never cite a local `cargo test -p warp-core/-p warp-gateway` as proof; local runs are iteration only.
+- **Cargo tests for `warp-core` + `warp-gateway` always run via Depot** — pipeline **`warp-rust-tests`** (`.depot/workflows/warp-rust-tests.yml`, runs `script/ci_rust_tests.sh`): `depot ci run --workflow .depot/workflows/warp-rust-tests.yml --follow` (manual only — no auto-run on push/merge to `main`). Never cite a local `cargo test -p warp-core/-p warp-gateway` as proof; local runs are iteration only.
 - Local Blaze/cargo are fine for fast iteration and lint/format only. They do **not** prove the app builds.
 - Local-Mac build (`script/build_warp_macos.sh`) is a fallback **only** when the user explicitly asks for a local build.
 - No RWX or remote-Mac-VM paths for dmg builds. Depot only.

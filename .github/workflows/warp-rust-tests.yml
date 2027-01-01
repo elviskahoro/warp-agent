@@ -4,7 +4,7 @@
 # proof from a local `cargo test` (local toolchains are unreliable and a
 # local pass proves nothing). Same workflow runs via:
 #   - Depot CI:  depot ci run --workflow .depot/workflows/warp-rust-tests.yml --follow
-#   - GitHub:    push main / workflow_dispatch (copy kept in sync under .github/workflows/)
+#   - GitHub:    workflow_dispatch only (copy kept in sync under .github/workflows/); no auto-run on push/merge to main
 #
 # GitHub copy is DISABLED on this personal repo (disabled_manually), same as
 # warp-dagger-depot: depot-* runner labels never get picked up on github.com
@@ -13,10 +13,7 @@
 name: warp-rust-tests
 
 on:
-  workflow_dispatch:
-  push:
-    branches:
-      - main
+  workflow_dispatch:  # manual only — no auto-run on push/merge to main
 
 permissions:
   contents: read
