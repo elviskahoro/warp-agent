@@ -1,6 +1,11 @@
 #!/usr/bin/env bash
 # Source from CI build/test scripts (Depot / GHA). Idempotent.
 export CI=true
+
+# cargo-binstall resolves crates via the GitHub API; unauthenticated CI hits 403.
+if [[ -n "${GITHUB_TOKEN:-}" && -z "${GH_TOKEN:-}" ]]; then
+  export GH_TOKEN="$GITHUB_TOKEN"
+fi
 export CARGO_TERM_COLOR=always
 export CARGO_INCREMENTAL="${CARGO_INCREMENTAL:-1}"
 export RUST_BACKTRACE="${RUST_BACKTRACE:-1}"

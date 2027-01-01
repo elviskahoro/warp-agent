@@ -19,6 +19,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Build warp.dmg
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
         run: ./script/ci_build_warp_dmg.sh
       - uses: actions/upload-artifact@v4
         with:

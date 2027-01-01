@@ -136,6 +136,7 @@ jobs:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
+            ~/.cargo/bin
             warp/target
             ~/.cache/sccache
           key: ${{ runner.os }}-warp-oss-cargo-${{ hashFiles('Cargo.lock', 'warp/Cargo.lock', 'warp/rust-toolchain.toml') }}
@@ -145,6 +146,7 @@ jobs:
         run: ./script/ci_install_sccache.sh
       - name: Blaze preflight then build warp.dmg
         env:
+          GITHUB_TOKEN: ${{ github.token }}
           WARP_CI_MINIMAL_DMG: ${{ github.event.inputs.minimal_dmg == 'true' && '1' || '' }}
         run: |
           ./script/ci_blaze_macos_preflight.sh
