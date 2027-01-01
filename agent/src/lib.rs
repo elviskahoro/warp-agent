@@ -19,7 +19,7 @@ mod durable;
 
 pub use client::{ChatClient, TokenStream};
 pub use durable::{
-    register_chat_workflow, workflow_id, AgentService, ChatTurnInput, TokenDelta,
+    register_chat_workflow, workflow_id, AgentService, ChatTurnInput, TokenDelta, TokenStreamReader,
     APP_NAME as DBOS_APP_NAME, STREAM_KEY as DBOS_STREAM_KEY, WORKFLOW_NAME as CHAT_WORKFLOW_NAME,
 };
 
