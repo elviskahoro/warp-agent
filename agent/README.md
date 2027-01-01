@@ -30,17 +30,17 @@ consumed by Warp's app binary as a path dependency (`warp-agent-engine`).
 | `WARP_AGENT_LOCAL` | off | `1`/`true` enables local routing in Warp |
 | `WARP_AGENT_DATABASE_URL` | required when local | DBOS system-database Postgres URL (embedded tursopg in this repo) |
 | `WARP_AGENT_APP_VERSION` | `1.0.0` | DBOS application version |
-| `WARP_AGENT_BASE_URL` | `https://api.openai.com/v1` | OpenAI-compatible base URL |
-| `WARP_AGENT_MODEL` | `gpt-4o-mini` | Model id sent in the request |
-| `WARP_AGENT_API_KEY` | falls back to `OPENAI_API_KEY` | Bearer key |
+| `WARP_AGENT_BASE_URL` | `https://api.you.com/v1` | OpenAI-compatible base URL (You.com Inference Router by default) |
+| `WARP_AGENT_MODEL` | `kimi-k3` | Model id sent in the request (per-account; `GET {base}/models`) |
+| `WARP_AGENT_API_KEY` | falls back to `YDC_API_KEY`, then `OPENAI_API_KEY` | Bearer key |
 | `WARP_AGENT_SYSTEM_PROMPT` | unset | Optional prepended system message |
 
 ## Run
 
 ```bash
 WARP_AGENT_LOCAL=1 \
-WARP_AGENT_MODEL=gpt-4o-mini \
-OPENAI_API_KEY=sk-... \
+WARP_AGENT_MODEL=kimi-k3 \
+YDC_API_KEY=... \
 ./script/build_warp_macos.sh   # or Depot CI (see AGENTS.md BUILD RULE)
 ```
 
