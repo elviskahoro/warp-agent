@@ -3059,7 +3059,7 @@ dependencies = [
  "derivative",
  "itertools 0.14.0",
  "lasso",
- "pathfinder_geometry 0.5.1",
+ "pathfinder_geometry",
  "schemars 1.0.4",
  "serde",
  "session-sharing-protocol",
@@ -3309,7 +3309,7 @@ dependencies = [
  "objc2-app-kit 0.3.2",
  "objc2-core-foundation",
  "objc2-core-graphics",
- "pathfinder_geometry 0.5.1",
+ "pathfinder_geometry",
  "serde",
  "serde_json",
  "serde_with",
@@ -5359,8 +5359,8 @@ dependencies = [
  "lazy_static",
  "libc",
  "log",
- "pathfinder_geometry 0.5.1 (registry+https://github.com/rust-lang/crates.io-index)",
- "pathfinder_simd 0.5.4",
+ "pathfinder_geometry",
+ "pathfinder_simd",
  "walkdir",
  "winapi",
  "yeslogic-fontconfig-sys",
@@ -7215,7 +7215,7 @@ dependencies = [
  "mockito",
  "nix 0.26.4",
  "parking_lot",
- "pathfinder_geometry 0.5.1",
+ "pathfinder_geometry",
  "rand 0.8.6",
  "regex",
  "rust-embed 8.7.2",
@@ -9751,8 +9751,8 @@ dependencies = [
  "cfg-if",
  "instant",
  "log",
- "pathfinder_color 0.5.0",
- "pathfinder_geometry 0.5.1",
+ "pathfinder_color",
+ "pathfinder_geometry",
  "rust-embed 8.7.2",
  "serde",
  "serde_json",
@@ -10236,16 +10236,7 @@ checksum = "8835116a5c179084a830efb3adc117ab007512b535bc1a21c991d3b32a6b44dd"
 name = "pathfinder_color"
 version = "0.5.0"
 dependencies = [
- "pathfinder_simd 0.5.4",
-]
-
-[[package]]
-name = "pathfinder_color"
-version = "0.5.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "69bdc0d277d559e35e1b374de56df9262a6b71e091ca04a8831a239f8c7f0c62"
-dependencies = [
- "pathfinder_simd 0.5.7",
+ "pathfinder_simd",
 ]
 
 [[package]]
@@ -10253,31 +10244,12 @@ name = "pathfinder_geometry"
 version = "0.5.1"
 dependencies = [
  "log",
- "pathfinder_simd 0.5.4",
-]
-
-[[package]]
-name = "pathfinder_geometry"
-version = "0.5.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0b7b7e7b4ea703700ce73ebf128e1450eb69c3a8329199ffbfb9b2a0418e5ad3"
-dependencies = [
- "log",
- "pathfinder_simd 0.5.7",
+ "pathfinder_simd",
 ]
 
 [[package]]
 name = "pathfinder_simd"
 version = "0.5.4"
-dependencies = [
- "rustc_version",
-]
-
-[[package]]
-name = "pathfinder_simd"
-version = "0.5.7"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "866282e66a5609f51217181eecb81cf4f2bf78c79d41b662f9cf711e0fcb60ff"
 dependencies = [
  "rustc_version",
 ]
@@ -15204,8 +15176,8 @@ version = "0.0.0"
 dependencies = [
  "anyhow",
  "asset_cache",
- "pathfinder_color 0.5.0",
- "pathfinder_geometry 0.5.1",
+ "pathfinder_color",
+ "pathfinder_geometry",
  "rust-embed 8.7.2",
  "rustls",
  "warp_core",
@@ -15902,8 +15874,8 @@ dependencies = [
  "os_info",
  "palette 0.6.1",
  "parking_lot",
- "pathfinder_color 0.5.0 (registry+https://github.com/rust-lang/crates.io-index)",
- "pathfinder_geometry 0.5.1",
+ "pathfinder_color",
+ "pathfinder_geometry",
  "permissions",
  "persistence",
  "pin-project",
@@ -16261,7 +16233,7 @@ dependencies = [
  "num-traits",
  "ordered-float 3.9.2",
  "parking_lot",
- "pathfinder_color 0.5.0 (registry+https://github.com/rust-lang/crates.io-index)",
+ "pathfinder_color",
  "rand 0.8.6",
  "rangemap",
  "rayon",
@@ -16512,7 +16484,7 @@ dependencies = [
  "ordered-float 3.9.2",
  "parking_lot",
  "paste",
- "pathfinder_color 0.5.0",
+ "pathfinder_color",
  "serde",
  "serde_json",
  "sha2 0.10.9",
@@ -16579,7 +16551,7 @@ dependencies = [
  "mockito",
  "oauth2",
  "parking_lot",
- "pathfinder_geometry 0.5.1",
+ "pathfinder_geometry",
  "rand 0.8.6",
  "reqwest 0.13.5",
  "schemars 1.0.4",
@@ -16639,8 +16611,8 @@ dependencies = [
  "nix 0.26.4",
  "ordered-float 3.9.2",
  "parking_lot",
- "pathfinder_color 0.5.0",
- "pathfinder_geometry 0.5.1",
+ "pathfinder_color",
+ "pathfinder_geometry",
  "rand 0.8.6",
  "rangemap",
  "regex",
@@ -16716,8 +16688,8 @@ dependencies = [
  "markdown_parser",
  "num-traits",
  "parking_lot",
- "pathfinder_color 0.5.0",
- "pathfinder_geometry 0.5.1",
+ "pathfinder_color",
+ "pathfinder_geometry",
  "rangemap",
  "serde_json",
  "settings",
@@ -16868,8 +16840,8 @@ dependencies = [
  "ordered-float 3.9.2",
  "owned_ttf_parser",
  "parking_lot",
- "pathfinder_color 0.5.0",
- "pathfinder_geometry 0.5.1",
+ "pathfinder_color",
+ "pathfinder_geometry",
  "rand 0.8.6",
  "resvg",
  "rust-embed 8.7.2",
@@ -16947,8 +16919,8 @@ dependencies = [
  "openh264",
  "ordered-float 3.9.2",
  "parking_lot",
- "pathfinder_color 0.5.0",
- "pathfinder_geometry 0.5.1",
+ "pathfinder_color",
+ "pathfinder_geometry",
  "rand 0.8.6",
  "rangemap",
  "ratatui",

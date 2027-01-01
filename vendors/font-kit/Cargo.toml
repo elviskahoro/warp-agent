@@ -26,7 +26,7 @@ float-ord = "0.3"
 lazy_static = "1.1"
 libc = "0.2"
 log = "0.4.4"
-pathfinder_geometry = "0.5"
+pathfinder_geometry = { path = "../pathfinder/geometry" }
 pathfinder_simd = { path = "../pathfinder/simd" }
 
 [dependencies.freetype]
