@@ -1,7 +1,8 @@
 # Canonical Warp CI: Dagger (warp-macos) + unsigned warp.dmg on macOS.
 #
 # Same workflow runs via:
-#   - Depot CI:  depot ci run --workflow .depot/workflows/warp-dagger-depot.yml
+#   - Dispatch (cacheable, preferred): depot ci dispatch --repo <owner>/warp-agent \
+#       --workflow warp-dagger-depot.yml --ref <branch>
 #   - GitHub:    workflow_dispatch only (copy kept in sync under .depot/workflows/); no auto-run on push/merge to main
 #
 # GitHub copy is DISABLED on this personal repo (disabled_manually):
@@ -10,6 +11,8 @@
 # Depot CI is canonical — check with `depot ci workflow list`, not `gh run`.
 # Re-enable only after moving to an org with Depot GHA runners attached:
 #   gh workflow enable warp-dagger-depot.yml
+#   - Depot CI inline: depot ci run --workflow .depot/workflows/warp-dagger-depot.yml
+#     (local patch, no push — but see cache-scope note below; cold build)
 #
 # Runner labels (optional GitHub repository variables):
 #   WARP_CI_LINUX_RUNNER  default depot-ubuntu-24.04-4
@@ -60,10 +63,13 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             warp/target
-          # Deterministic lockfile key: push-triggered runs exact-hit this
-          # entry (~3.7 GB). Inline `depot ci run` invocations restore-miss
-          # and fail save ("Unable to reserve cache") due to cache scope,
-          # so judge cache health from push runs, not local runs.
+          # Deterministic lockfile key: push/dispatch runs exact-hit this
+          # entry (~3.7 GB). Inline `depot ci run` invocations get an
+          # ephemeral per-run cache scope: they restore-miss and fail save
+          # ("Unable to reserve cache"), so they always cold-build. For
+          # cacheable builds use `depot ci dispatch ... --ref <branch>`
+          # (branch scope: restores from default branch, saves to branch)
+          # or push. Judge cache health from dispatched/push runs only.
           key: ${{ runner.os }}-warp-oss-cargo-${{ hashFiles('Cargo.lock', 'warp/Cargo.lock', 'warp/rust-toolchain.toml') }}
           restore-keys: |
             ${{ runner.os }}-warp-oss-cargo-

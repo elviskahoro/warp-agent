@@ -7,7 +7,23 @@ Embedded stack: `warp/` + `turso/` + `dbos-rust/` subtrees (see `docs/maintainer
 ## ⛔ BUILD RULE — DEPOT, ALWAYS
 
 **We ALWAYS build with Depot. No exceptions.**
-Build, test, and verify every Warp app change through **Depot CI** — pipeline **`warp-dagger-depot`** (`.depot/workflows/warp-dagger-depot.yml`), via `depot ci run … --follow` or by pushing and watching that workflow (details in the Depot CI section below).
+Build, test, and verify every Warp app change through **Depot CI** — pipeline **`warp-dagger-depot`** (`.depot/workflows/warp-dagger-depot.yml`), via **`depot ci dispatch`** (details in the Depot CI section below).
+
+## ⛔ DEPOT CACHE RULE — DISPATCH, ALWAYS (no exceptions)
+
+**Every Depot build — Warp app and everything else in this repo — goes through `depot ci dispatch` on a pushed branch. Never `depot ci run`.**
+
+```bash
+git add -A && git commit -m "<change>" && git push -u origin <branch>
+depot ci dispatch --repo elviskahoro/warp-agent \
+  --workflow warp-dagger-depot.yml --ref <branch>
+depot ci status <run-id> --wait   # or watch in the Depot UI
+```
+
+- Why: inline `depot ci run` executes in an **ephemeral per-run cache scope** — `actions/cache` restore-misses and saves fail ("Unable to reserve cache"), so every inline run is a cold build (no `~/.cargo` registry/`warp/target` restore). Dispatched/push runs sit in **branch cache scope** (restore from default-branch cache, save to branch cache) and hit the ~3.7 GB cargo cache.
+- This applies to **all** workflows moved to Depot CI, not just `warp-dagger-depot`: dispatch (or push) is the default trigger; inline `depot ci run` only when the user explicitly asks for a throwaway uncached run.
+- Dispatch needs the code **committed and pushed** on the target ref first — untracked/uncommitted changes are silently absent from dispatched runs (and inline-run patches miss untracked files too).
+- Never fall back to local builds to dodge the commit/push step.
 
 - **Never** treat local `cargo build` / `cargo test` / Blaze as the build of record for the Warp app. Local toolchains here are unreliable (e.g. Homebrew `protoc`/abseil breaks build scripts before app code compiles) — a local failure is an environment fact, not a code result, and never a reason to stop.
 - **Cargo tests for `warp-core` + `warp-gateway` always run via Depot** — pipeline **`warp-rust-tests`** (`.depot/workflows/warp-rust-tests.yml`, runs `script/ci_rust_tests.sh`): `depot ci run --workflow .depot/workflows/warp-rust-tests.yml --follow` (manual only — no auto-run on push/merge to `main`). Never cite a local `cargo test -p warp-core/-p warp-gateway` as proof; local runs are iteration only.
@@ -96,7 +112,7 @@ We **rely on [Depot CI](https://depot.dev/docs/ci/overview)** for unsigned **`wa
 
 | Workflow | Purpose |
 | --- | --- |
-| [`.depot/workflows/warp-dagger-depot.yml`](.depot/workflows/warp-dagger-depot.yml) | Depot CI: `depot ci run --workflow …` |
+| [`.depot/workflows/warp-dagger-depot.yml`](.depot/workflows/warp-dagger-depot.yml) | Depot CI: `depot ci dispatch --workflow warp-dagger-depot.yml --ref <branch>` (see CACHE RULE) |
 | [`.github/workflows/warp-dagger-depot.yml`](.github/workflows/warp-dagger-depot.yml) | Same jobs on `push` / `workflow_dispatch` |
 
 Optional repo variables: **`WARP_CI_LINUX_RUNNER`** (default `depot-ubuntu-24.04-4`; org may set `…,dagger=1.0.0` for Depot’s Dagger sidecar), **`WARP_CI_MACOS_RUNNER`** (default `depot-macos-26`).
@@ -113,7 +129,8 @@ Skill for agents: **`depot-download-warp-dmg`** (`.agents/skills/depot-download-
 
 ```bash
 brew install depot/tap/depot && depot login   # once; GitHub Code Access app on elviskahoro/warp-agent
-depot ci run --workflow .depot/workflows/warp-dagger-depot.yml --follow
+git push -u origin <branch>   # commit first — dispatch runs pushed code only
+depot ci dispatch --repo elviskahoro/warp-agent --workflow warp-dagger-depot.yml --ref <branch>
 depot ci artifacts list <run-id>                # then artifacts download <id> (artifact is a ZIP — see skill)
 gh run download -R elviskahoro/warp-agent <run-id> -n warp-dmg   # GitHub Actions artifact (also zipped)
 ```

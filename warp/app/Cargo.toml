@@ -306,6 +306,7 @@ wgpu.workspace = true
 
 [target.'cfg(not(target_family = "wasm"))'.dependencies]
 app-installation-detection.workspace = true
+warp-agent-engine = { path = "../../agent" }
 async-io.workspace = true
 axum.workspace = true
 build_cache.workspace = true

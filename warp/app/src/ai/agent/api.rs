@@ -2,6 +2,8 @@ pub(crate) mod convert_conversation;
 mod convert_from;
 mod convert_to;
 mod r#impl;
+#[cfg(not(target_family = "wasm"))]
+pub(crate) mod local_impl;
 
 use std::collections::HashSet;
 use std::path::Path;
