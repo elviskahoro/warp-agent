@@ -45,6 +45,7 @@ def main() -> int:
     for script in (
         "script/blaze",
         "script/blaze_warp_incremental.sh",
+        "script/ci_blaze_depot.sh",
         "script/install_blaze",
         "script/blaze_landlock_available",
         "script/blaze_rwx_exec",
@@ -101,10 +102,15 @@ def main() -> int:
     # pinned to vendors/blaze/VERSION; vendored archives are the offline fallback.
     install_blaze = open(os.path.join(ROOT, "script", "install_blaze")).read()
     check("curl -fsSL https://ix.dev/blaze | sh" in install_blaze, "install_blaze must use the ix.dev installer")
-    check("install_blaze_from_upstream" in install_blaze, "upstream installer must be tried before vendored fallback")
+    check("install_blaze_from_upstream" in install_blaze, "install_blaze must support upstream installer")
+    check("install_blaze_from_vendor" in install_blaze, "install_blaze must support vendored fallback")
+    check("BLAZE_PREFER_VENDOR" in install_blaze, "CI must prefer vendored blaze before network installer")
+    # Dev default path: upstream (or ~/.blaze) before vendored archive.
+    dev_branch = install_blaze.split("elif install_blaze_from_upstream", 1)[-1]
     check(
-        install_blaze.index("install_blaze_from_upstream; then") < install_blaze.index("install_blaze_from_vendor; then"),
-        "upstream installer must come before vendored fallback",
+        dev_branch.index("install_blaze_from_upstream; then")
+        < dev_branch.index("install_blaze_from_vendor; then"),
+        "dev install path must try upstream before vendored fallback",
     )
 
     blaze_vendor = os.path.join(ROOT, "vendors", "blaze")

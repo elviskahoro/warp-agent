@@ -13,7 +13,9 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
-python3 script/test_blaze_setup.py
+if [[ -z "${BLAZE_SKIP_SETUP:-}" ]]; then
+  python3 script/test_blaze_setup.py
+fi
 
 partial_ok() {
   local label=$1

@@ -48,6 +48,31 @@ jobs:
       - name: dagger check
         run: ./script/ci_dagger_check.sh
 
+  blaze-typecheck:
+    name: blaze typecheck (fast Rust gate)
+    # Parallel with macOS dmg: fails vendoring/graph regressions in minutes.
+    runs-on: ${{ vars.WARP_CI_LINUX_RUNNER || 'depot-ubuntu-24.04-4' }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Cache Blaze corpus
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.blaze/corpus
+            ~/.blaze/store
+            ~/.blaze/journal
+            ~/.blaze/sdk-answers
+            ~/.blaze/sources
+            ~/.blaze/build-script
+            ~/.blaze/proc-macro
+            vendors/blaze/install
+          key: ${{ runner.os }}-blaze-${{ hashFiles('vendors/blaze/VERSION', 'warp/Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-blaze-
+      - name: Blaze depot sweep
+        run: ./script/ci_blaze_depot.sh
+
   build-warp-dmg:
     name: WarpOss.dmg
     # No `needs: dagger-check`: the Linux layout check runs in parallel

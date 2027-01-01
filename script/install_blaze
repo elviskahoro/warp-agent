@@ -86,11 +86,24 @@ install_blaze_from_upstream() {
   [[ -x "$BLAZE_BIN_DIR/blaze" ]]
 }
 
-# Resolution order: explicit BLAZE_HOME, then an existing upstream install
-# (~/.blaze/bin), then the upstream installer, then the vendored archive.
+# Resolution order:
+# - CI / BLAZE_PREFER_VENDOR: vendored archive first (no network, pinned), then
+#   ~/.blaze, then upstream installer.
+# - Dev laptops: ~/.blaze or upstream installer, then vendored fallback.
 if [[ -n "${BLAZE_HOME:-}" && -z "${BLAZE_REFRESH:-}" && -x "$BLAZE_HOME/bin/blaze" ]]; then
   BLAZE_BIN_DIR="$BLAZE_HOME/bin"
   export BLAZE_BIN_DIR PATH="$BLAZE_BIN_DIR:$PATH"
+elif [[ -z "${BLAZE_REFRESH:-}" ]] && {
+  [[ "${BLAZE_PREFER_VENDOR:-}" == 1 ]] || [[ "${CI:-}" == "true" ]] || [[ -n "${GITHUB_ACTIONS:-}" ]]
+}; then
+  if install_blaze_from_vendor; then
+    :
+  elif [[ -x "${HOME}/.blaze/bin/blaze" ]]; then
+    BLAZE_BIN_DIR="${BLAZE_HOME:-$HOME/.blaze}/bin"
+    export BLAZE_BIN_DIR PATH="$BLAZE_BIN_DIR:$PATH"
+  elif install_blaze_from_upstream; then
+    :
+  fi
 elif [[ -z "${BLAZE_HOME:-}" && -z "${BLAZE_REFRESH:-}" && -x "$HOME/.blaze/bin/blaze" ]]; then
   BLAZE_BIN_DIR="${BLAZE_HOME:-$HOME/.blaze}/bin"
   export BLAZE_BIN_DIR PATH="$BLAZE_BIN_DIR:$PATH"

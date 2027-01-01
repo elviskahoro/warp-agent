@@ -14,6 +14,7 @@ Keep both files identical (refresh: `cp .github/workflows/warp-dagger-depot.yml 
 | Job | Runner (default) | Entry script |
 |-----|------------------|--------------|
 | **dagger-check** | `depot-ubuntu-24.04-4` | [`script/ci_dagger_check.sh`](../script/ci_dagger_check.sh) → `dagger check` (**warp-macos** `workspaceLayout`) |
+| **blaze-typecheck** | `depot-ubuntu-24.04-4` | [`script/ci_blaze_depot.sh`](../script/ci_blaze_depot.sh) → Blaze incremental sweep (parallel with dmg; caches `~/.blaze`) |
 | **build-warp-dmg** | `depot-macos-26` | [`script/ci_build_warp_dmg.sh`](../script/ci_build_warp_dmg.sh) → **`.context/out/warp.dmg`** |
 
 The macOS bundle uses Xcode / `cargo bundle` on the host; it does not run inside the Linux Dagger engine.
