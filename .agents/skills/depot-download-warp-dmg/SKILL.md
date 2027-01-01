@@ -144,6 +144,55 @@ file /tmp/warp-dmg.zip          # Zip archive
 unzip -l /tmp/warp-dmg.zip      # lists warp.dmg
 ```
 
+## Install on a local Mac
+
+After step 3 above (unzipped `warp.dmg` in `~/Downloads`). Replacing
+`/Applications/WarpOss.app` and mounting the DMG need to run **outside an
+agent sandbox** (sandboxed shells cannot write `/Applications` or attach
+images) — escalate/approve, or give the user these commands.
+
+```bash
+# 1) Quit the running GUI and its embedded server first. The GUI only kills
+#    its sidecar on a clean exit, so a crash/SIGKILL orphans warp-server
+#    (PPID 1) holding port 8080; the next GUI then "adopts" it instead of
+#    spawning a fresh one. Verify each pid's command line before killing.
+osascript -e 'quit app "WarpOss"'   # may pop a confirm dialog; if it hangs
+                                     # with error -128, kill verified pids:
+pgrep -f "Contents/MacOS/warp-oss$"
+pgrep -f "Resources/warp-server"
+kill <gui-pid> <server-pid>
+
+# 2) Mount read-only, find the mountpoint under /Volumes (usually WarpOss)
+hdiutil attach ~/Downloads/warp.dmg -nobrowse -readonly
+ls /Volumes/
+
+# 3) Replace the app, detach, clear quarantine (unsigned bundle)
+rm -rf /Applications/WarpOss.app
+cp -R /Volumes/WarpOss/WarpOss.app /Applications/WarpOss.app
+hdiutil detach /Volumes/WarpOss
+xattr -dr com.apple.quarantine /Applications/WarpOss.app
+
+# 4) Relaunch only after the copy has fully finished
+open -a WarpOss
+```
+
+Verify the **new** binary is actually running (an exec during the copy, or a
+still-adopted orphan server, silently runs the old inode):
+
+```bash
+SERVER_PID=$(pgrep -f "Resources/warp-server" | head -1)
+ps -p "$SERVER_PID" -o pid,%cpu,time,ppid   # expect ~0% CPU, PPID = GUI pid
+
+# Running txt inode must equal the installed file's inode
+lsof -p "$SERVER_PID" | awk '/txt.*warp-server/ {print $8}'
+stat -f %i /Applications/WarpOss.app/Contents/Resources/warp-server
+
+# New supervisor (fix(battery) 91b381c4+) writes this on spawn; its content
+# must equal the live server pid. Absent pidfile = old binary still in play,
+# or an orphan from before the upgrade was adopted (kill it, relaunch).
+cat "$HOME/Library/Application Support/WarpOss/embedded-server/warp-server.pid"
+```
+
 ## What you are handing users
 
 - **Unsigned debug** OSS bundle (`WARP_BUILD_FEATURES` default `fast_dev` in CI scripts).
