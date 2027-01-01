@@ -53,6 +53,35 @@ def main() -> int:
         check(os.path.isfile(path) and os.access(path, os.X_OK), f"{script} must exist and be executable")
     check(os.path.isfile(os.path.join(ROOT, ".rwx", "sandbox.yml")), "missing .rwx/sandbox.yml")
 
+    # Local-only: blaze wrappers must never route to RWX (Depot is the
+    # build of record on hosts blaze cannot run on). The Landlock probe
+    # must treat non-Linux hosts (macOS) as local-capable.
+    for script in ("script/blaze", "script/blaze-gateway", "script/blaze-tursopg"):
+        body = open(os.path.join(ROOT, script)).read()
+        check("blaze_rwx_exec" not in body, f"{script} must not route to RWX")
+    probe = open(os.path.join(ROOT, "script/blaze_landlock_available")).read()
+    check("uname -s" in probe, "landlock probe must handle non-Linux hosts (macOS) as local")
+    if sys.platform == "darwin":
+        out = subprocess.run(
+            ["./script/blaze_landlock_available"], cwd=ROOT, capture_output=True, text=True, timeout=60
+        )
+        check(out.returncode == 0, "on macOS the landlock probe must pass (local blaze)")
+    # Warp graph must stay blaze-acceptable: no git sources and no
+    # [patch] tables in warp/Cargo.toml (vendored path deps instead;
+    # see vendors/BLAZE-VENDORED.md).
+    check("git = " not in cargo_toml, "warp/Cargo.toml must not declare git deps (blaze GitDependency)")
+    import glob as _glob
+    for _f in _glob.glob(os.path.join(ROOT, "warp", "crates", "*", "Cargo.toml")) + [
+        os.path.join(ROOT, "warp", "app", "Cargo.toml")
+    ]:
+        check("git = " not in open(_f).read(), f"{os.path.basename(os.path.dirname(_f))}/Cargo.toml must not declare git deps")
+    check("[patch." not in cargo_toml, "warp/Cargo.toml must not declare [patch] tables (blaze UnsupportedPatch*)")
+    for vendored in ("core-foundation-rs", "tink-rust", "jemallocator", "vte", "winit", "font-kit"):
+        check(os.path.isfile(os.path.join(ROOT, "vendors", vendored, "Cargo.toml")),
+              f"missing vendored dep vendors/{vendored}")
+    check(os.path.isfile(os.path.join(ROOT, "vendors", "BLAZE-VENDORED.md")),
+          "missing vendors/BLAZE-VENDORED.md")
+
     # Primary install path is the upstream installer (https://ix.dev/blaze/install),
     # pinned to vendors/blaze/VERSION; vendored archives are the offline fallback.
     install_blaze = open(os.path.join(ROOT, "script", "install_blaze")).read()

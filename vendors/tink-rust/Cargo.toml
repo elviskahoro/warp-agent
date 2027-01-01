@@ -1,0 +1,29 @@
+[workspace]
+members = [
+  "aead",
+  "core",
+  "daead",
+  "examples/aead",
+  "examples/daead",
+  "examples/hybrid",
+  "examples/keygen",
+  "examples/keymgr",
+  "examples/kms",
+  "examples/mac",
+  "examples/prf",
+  "examples/signature",
+  "examples/streaming",
+  "hybrid",
+  "integration/awskms",
+  "integration/gcpkms",
+  "mac",
+  "prf",
+  "proto",
+  "rinkey",
+  "signature",
+  "streaming",
+  "testing",
+]
+resolver = "1"
+
+# Patch dependencies on tink crates so that they refer to the versions within this same repository.

@@ -16,9 +16,9 @@ serde.workspace = true
 serde_json.workspace = true
 tempfile.workspace = true
 thiserror.workspace = true
-tink-core = "0.3"
-tink-proto = "0.3"
-tink-hybrid = "0.3"
+tink-core = { path = "../../../vendors/tink-rust/core" }
+tink-proto = { path = "../../../vendors/tink-rust/proto" }
+tink-hybrid = { path = "../../../vendors/tink-rust/hybrid" }
 tracing.workspace = true
 zeroize = "1.8"
 warpui_core.workspace = true
@@ -37,4 +37,4 @@ rand = "0.9"
 getrandom = { version = "0.3", features = ["wasm_js"] }
 
 [dev-dependencies]
-tink-core = { version = "0.3", features = ["json", "insecure"] }
+tink-core = { path = "../../../vendors/tink-rust/core", features = ["json", "insecure"] }

@@ -1,11 +1,7 @@
 #!/usr/bin/env bash
-# Build tursopg with Blaze in a Landlock-capable environment (RWX when needed).
+# Build tursopg with Blaze, locally. Never RWX; Depot CI is the build of
+# record on hosts blaze can't run on (e.g. Linux without Landlock).
 set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
-
-if "$SCRIPT_DIR/blaze_landlock_available"; then
-  cd "$SCRIPT_DIR/../turso"
-  exec ./scripts/blaze-tursopg.sh
-fi
-
-exec "$SCRIPT_DIR/blaze_rwx_exec" --workdir turso -- ./scripts/blaze-tursopg.sh
+cd "$SCRIPT_DIR/../turso"
+exec ./scripts/blaze-tursopg.sh

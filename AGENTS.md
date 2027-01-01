@@ -90,17 +90,17 @@ Refresh with `npx skills@1.5.6 update -p -y` (or `npx skills@1.5.6 add rwx-cloud
 | Command | Purpose |
 |---------|---------|
 | `./script/blaze check crates/foo` | Typecheck a warp crate (from repo root; runs inside `warp/`) |
-| `./script/blaze-tursopg` | Build `tursopg` (blaze on Landlock hosts; else RWX; cargo fallback for `pg_query`) |
+| `./script/blaze-tursopg` | Build `tursopg` with blaze locally (cargo fallback for `pg_query` inside `turso/scripts/blaze-tursopg.sh`) |
 | `./script/blaze-gateway` | Blaze on `gateway/` (no warp `[patch]` deps; partial check ok, `cargo build -p warp-gateway` for full CI) |
 | `./script/test_blaze_setup.py` | Offline invariants (vendored `warp-workflows`, wrappers) |
 
-**Conductor / Vercel microVM:** hosts often lack **Landlock**, so Blaze refuses build scripts (`GapLandlock`). `./script/blaze` and `./script/blaze-tursopg` detect that and run the same argv in the **RWX** sandbox (`.rwx/sandbox.yml`, `script/blaze_rwx_exec`). Force local Blaze (will fail here) with `BLAZE_FORCE_LOCAL=1`.
+**Local only — never RWX.** Blaze wrappers (`script/blaze`, `script/blaze-gateway`, `script/blaze-tursopg`) always run blaze on the local host; `script/blaze_landlock_available` treats non-Linux hosts (macOS) as local-capable (Landlock is Linux-only). On Linux hosts without Landlock blaze itself fails with `GapLandlock` — use Depot CI there, not a remote sandbox. `BLAZE_FORCE_LOCAL=1` forces the local probe to pass.
 
 **Cloud Computer:** register only [`elviskahoro/warp-agent`](https://github.com/elviskahoro/warp-agent). A few paths under `warp/` are Git LFS (Windows `.pdb`, ONNX). Conductor clones listed repos before org env vars and the install script, so an exhausted LFS budget can fail the build-time checkout; see [oss-hq `conductor-cloud-startup-script-debugging`](https://github.com/elviskahoro/oss-hq/blob/main/skills/conductor-cloud-startup-script-debugging/SKILL.md) (symptom 4).
 
 **cargo** remains the default for presubmit lint/format checks (clippy, fmt), release bundles, and `--features` builds — but **not** for building/verifying the Warp app or for `warp-core`/`warp-gateway` tests. Those are always Depot (BUILD RULE at top).
 
-**warp/** workspace: Blaze rejects `[patch.crates-io]` (`UnsupportedPatchSource`) and many `git` workspace deps until those are vendored like `warp-workflows`. Use `./script/blaze-gateway` or cargo for the GraphQL gateway; for the full Warp app, **always Depot CI** (`warp-dagger-depot`) — never local cargo/nextest as proof it builds.
+**warp/** workspace: Blaze rejects `[patch.*]` tables outright (`UnsupportedPatchSource`/`UnsupportedPatchRegistry`) and any `git` workspace dep (`GitDependency`), so **all** former git deps and `[patch.crates-io]` git pins are vendored as path deps under `vendors/` (see `vendors/BLAZE-VENDORED.md`) — keep `warp/Cargo.toml` git-free and patch-free or blaze breaks for everyone. `vendors/` is excluded from the repo-root workspace in the root `Cargo.toml` (nested-workspace inheritance capture). Known remaining upstream blaze limits: gateway check is partial (async-graphql derives + ring/psm `cc` build scripts, trackers #374/#375 in SanhedrinTech/ai) and cynic-using crates (#376). Use `./script/blaze-gateway` for the GraphQL gateway; for the full Warp app build, **always Depot CI** (`warp-dagger-depot`) — never local cargo/nextest as proof it builds. Blaze-in-Depot verification: `.depot/workflows/blaze-depot.yml`.
 
 **Server stack (no Mojo):** `./script/run_embedded_stack.sh` (`warp-server` = tursopg + DBOS + `warp-core` + `warp-gateway`). Client: `./script/run_warp_embedded.sh` or `./warp/script/run` on OSS (enables `embedded_warp_stack`: local login, Warp Drive, workflows, agent against the embedded gateway). Verify: `./script/check_rust_server.sh`. Layout: [`docs/rust-embedded-server.md`](docs/rust-embedded-server.md).
 

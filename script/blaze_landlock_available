@@ -1,8 +1,15 @@
 #!/usr/bin/env bash
-# Blaze sandboxes build scripts with Landlock when the host exposes it.
+# Can blaze run build scripts locally on this host?
+# Landlock is Linux-only: macOS (and any non-Linux host) sandboxes build
+# scripts differently and must NOT be treated as "no Landlock, use RWX".
+# On Linux, require the landlock LSM to be enabled.
 set -euo pipefail
 
 if [[ "${BLAZE_FORCE_LOCAL:-}" == 1 ]]; then
+  exit 0
+fi
+
+if [[ "$(uname -s)" != "Linux" ]]; then
   exit 0
 fi
 

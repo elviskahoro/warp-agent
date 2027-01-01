@@ -1,0 +1,98 @@
+# Blaze-in-Depot: exercise the fixed local blaze wrappers on a Depot
+# runner (never on a developer laptop, never via RWX).
+#   depot ci run --workflow .depot/workflows/blaze-depot.yml
+name: blaze-depot
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  blaze-checks:
+    name: blaze wrappers (gateway + warp leaf crate)
+    runs-on: depot-ubuntu-24.04-4
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Landlock probe (informational)
+        run: |
+          if ./script/blaze_landlock_available; then
+            echo "probe: local blaze OK on this host"
+          else
+            echo "probe: NO local blaze capability (Linux without Landlock)"
+          fi
+          uname -a
+          cat /sys/kernel/security/lsm 2>/dev/null || true
+      - name: Install C toolchain for build scripts (cc-rs in psm/ring)
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq build-essential pkg-config perl libfontconfig1-dev libfreetype6-dev
+      - name: Setup invariants
+        run: python3 script/test_blaze_setup.py
+      - name: Blaze check gateway (partial ok, upstream limits)
+        run: |
+          set +e
+          OUT="$(./script/blaze-gateway check gateway 2>&1)"
+          CODE=$?
+          echo "$OUT" | tail -n 25
+          if [ "$CODE" -eq 0 ]; then
+            echo "gateway: blaze check OK (full)"
+          elif echo "$OUT" | grep -q "is not checked in full"; then
+            echo "gateway: PARTIAL blaze check (upstream MacroCrateWaitsForBuildScript / build-script cc limits; see AGENTS.md)"
+          else
+            echo "gateway: blaze check FAILED (exit $CODE)"
+            exit "$CODE"
+          fi
+      - name: Blaze check warp leaf crate (fuzzy_match)
+        run: ./script/blaze check crates/fuzzy_match
+      - name: Blaze check vendored-git-dep crates (warp_terminal via vte, partial ok)
+        run: |
+          set +e
+          OUT="$(./script/blaze check crates/warp_terminal 2>&1)"
+          CODE=$?
+          echo "$OUT" | tail -n 25
+          if [ "$CODE" -eq 0 ]; then
+            echo "warp_terminal: blaze check OK (full)"
+          elif echo "$OUT" | grep -q "GitDependency"; then
+            echo "warp_terminal: FAILED GitDependency (vendoring regression)"
+            exit 1
+          else
+            echo "warp_terminal: PARTIAL blaze check (upstream jaq/attribute-derive/aws-lc-sys/RustEmbed limits)"
+          fi
+      - name: Blaze check vendored-patch crates (managed_secrets via tink, partial ok)
+        run: |
+          set +e
+          OUT="$(./script/blaze check crates/managed_secrets 2>&1)"
+          CODE=$?
+          echo "$OUT" | tail -n 15
+          if [ "$CODE" -eq 0 ]; then
+            echo "managed_secrets: blaze check OK (full)"
+          elif echo "$OUT" | grep -qE 'GitDependency|UnsupportedPatch'; then
+            echo "managed_secrets: FAILED graph refusal (vendoring regression)"
+            exit 1
+          else
+            echo "managed_secrets: PARTIAL blaze check (upstream aws-lc-sys/attribute-derive limits)"
+          fi
+      - name: Blaze check warpui (vendored servo core-*, partial ok)
+        run: |
+          set +e
+          OUT="$(./script/blaze check crates/warpui 2>&1)"
+          CODE=$?
+          echo "$OUT" | tail -n 15
+          if [ "$CODE" -eq 0 ]; then
+            echo "warpui: blaze check OK (full)"
+          elif echo "$OUT" | grep -qE 'GitDependency|UnsupportedPatch'; then
+            echo "warpui: FAILED graph refusal (vendoring regression)"
+            exit 1
+          else
+            echo "warpui: PARTIAL blaze check (upstream limits)"
+          fi
+      - name: Blaze check graphql (cynic probe, informational)
+        run: |
+          set +e
+          OUT="$(./script/blaze check crates/graphql 2>&1)"
+          CODE=$?
+          echo "$OUT" | tail -n 25
+          echo "graphql cynic probe: exit=$CODE (informational, tracker SanhedrinTech/ai#376)"

@@ -8,8 +8,15 @@
 # answers check/build/run/test from Cargo.toml without cargo/rustc. It uses
 # its own pinned toolchain, ignoring rust-toolchain.toml.
 #
-# On Conductor / Vercel microVMs without Landlock, commands run in the RWX
-# sandbox (.rwx/sandbox.yml) via script/blaze_rwx_exec — same CLI surface.
+# Local only — never RWX. On Linux hosts without Landlock blaze itself
+# fails with GapLandlock; use Depot CI (warp-dagger-depot) for the build
+# of record there, not a remote sandbox.
+#
+# All former git deps and [patch.crates-io] git pins are vendored as
+# path deps under vendors/ (see vendors/BLAZE-VENDORED.md): blaze
+# refuses git sources (GitDependency) and [patch] tables
+# (UnsupportedPatchSource) outright, so the warp graph must stay
+# git-free and patch-free for blaze to accept it.
 #
 # Scope: dev loop only. NOT a cargo replacement for:
 #   - bundle/release builds (script/macos|linux|windows/bundle need a real
@@ -24,14 +31,4 @@ cd "$SCRIPT_DIR/../warp"
 
 source "$SCRIPT_DIR/install_blaze"
 
-case "${1:-}" in
-  --version | --help | -h | '')
-    exec blaze "$@"
-    ;;
-esac
-
-if "$SCRIPT_DIR/blaze_landlock_available"; then
-  exec blaze "$@"
-fi
-
-exec "$SCRIPT_DIR/blaze_rwx_exec" -- blaze "$@"
+exec blaze "$@"

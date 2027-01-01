@@ -1,0 +1,15 @@
+[package]
+name = "warp_multi_agent_api"
+edition = "2021"
+authors = ["Warp Team <dev@warp.dev>"]
+publish = false
+license = "AGPL-3.0-only"
+
+[dependencies]
+prost = "0.14.3"
+prost-reflect = { version = "0.16.3", features = ["derive"] }
+prost-types = "0.14.3"
+
+[build-dependencies]
+prost-reflect-build = "0.16.0"
+regex = "1.11.1"

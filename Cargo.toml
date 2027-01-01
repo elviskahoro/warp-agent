@@ -2,4 +2,4 @@
 resolver = "3"
 members = ["core", "gateway"]
 default-members = ["gateway", "core"]
-exclude = ["dbos-tursopg-integration", "embedded", "server", "warp-dispatch-flow"]
+exclude = ["dbos-tursopg-integration", "embedded", "server", "warp-dispatch-flow", "vendors"]
