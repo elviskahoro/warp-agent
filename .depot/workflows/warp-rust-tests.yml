@@ -1,26 +1,42 @@
-# warp-core + warp-gateway cargo tests (script/ci_rust_tests.sh).
+# warp-core + warp-gateway tests (cargo proof) + parallel Blaze gateway sweep.
 #
-# Depot ONLY — AGENTS.md BUILD RULE: these tests always run here, never as
-# proof from a local `cargo test` (local toolchains are unreliable and a
-# local pass proves nothing). Same workflow runs via:
-#   - Depot CI:  depot ci run --workflow .depot/workflows/warp-rust-tests.yml --follow
-#   - GitHub:    workflow_dispatch only (copy kept in sync under .github/workflows/); no auto-run on push/merge to main
-#
-# GitHub copy is DISABLED on this personal repo (disabled_manually), same as
-# warp-dagger-depot: depot-* runner labels never get picked up on github.com
-# for personal accounts. Depot CI is canonical.
+# Depot ONLY — see AGENTS.md BUILD RULE.
 
 name: warp-rust-tests
 
 on:
-  workflow_dispatch:  # manual only — no auto-run on push/merge to main
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
+  blaze-gateway-tests:
+    name: blaze gateway + warp-core (fast)
+    runs-on: ${{ vars.WARP_CI_LINUX_RUNNER || 'depot-ubuntu-24.04-4' }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Cache Blaze corpus
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.blaze/corpus
+            ~/.blaze/store
+            ~/.blaze/journal
+            ~/.blaze/sdk-answers
+            ~/.blaze/sources
+            ~/.blaze/build-script
+            ~/.blaze/proc-macro
+            vendors/blaze/install
+          key: ${{ runner.os }}-blaze-${{ hashFiles('vendors/blaze/VERSION', 'warp/Cargo.lock', 'Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-blaze-
+      - name: Blaze gateway tests
+        run: ./script/ci_blaze_gateway_tests.sh
+
   rust-tests:
-    name: warp-core + warp-gateway tests
+    name: cargo warp-core + warp-gateway tests
     runs-on: ${{ vars.WARP_CI_LINUX_RUNNER || 'depot-ubuntu-24.04-4' }}
     timeout-minutes: 30
     steps:

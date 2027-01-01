@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# Blaze dev loop for repo-root warp-core (server stack).
+set -euo pipefail
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+cd "$SCRIPT_DIR/.."
+source "$SCRIPT_DIR/install_blaze"
+exec blaze "$@"

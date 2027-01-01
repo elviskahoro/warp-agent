@@ -38,12 +38,9 @@ blaze --version
 python3 script/test_blaze_setup.py
 BLAZE_SKIP_SETUP=1 "$ROOT/script/blaze_warp_incremental.sh"
 
+# shellcheck source=script/blaze_partial_ok.sh
+source "$ROOT/script/blaze_partial_ok.sh"
 echo "== graphql cynic probe (informational) =="
-set +e
-OUT="$("$ROOT/script/blaze" check crates/graphql 2>&1)"
-CODE=$?
-echo "$OUT" | tail -n 20
-echo "graphql cynic probe: exit=$CODE (informational)"
-set -e
+blaze_info_probe "graphql cynic" ./script/blaze check crates/graphql
 
 echo "==> ci_blaze_depot: ok"

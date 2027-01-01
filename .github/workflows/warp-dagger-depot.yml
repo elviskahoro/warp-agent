@@ -5,6 +5,8 @@
 #       --workflow warp-dagger-depot.yml --ref <branch>
 #   - GitHub:    workflow_dispatch only (copy kept in sync under .depot/workflows/); no auto-run on push/merge to main
 #
+# Fast path (no dmg): workflow_dispatch with build_dmg=false — blaze Linux + macOS only.
+#
 # GitHub copy is DISABLED on this personal repo (disabled_manually):
 # depot-* runner labels never get picked up on github.com for personal
 # accounts, so every push piled up a forever-queued run cancelled at 24h.
@@ -26,7 +28,12 @@
 name: warp-dagger-depot
 
 on:
-  workflow_dispatch:  # manual only — no auto-run on push/merge to main
+  workflow_dispatch:
+    inputs:
+      build_dmg:
+        description: Build WarpOss.dmg (disable for blaze-only fast run)
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -49,8 +56,7 @@ jobs:
         run: ./script/ci_dagger_check.sh
 
   blaze-typecheck:
-    name: blaze typecheck (fast Rust gate)
-    # Parallel with macOS dmg: fails vendoring/graph regressions in minutes.
+    name: blaze typecheck (Linux)
     runs-on: ${{ vars.WARP_CI_LINUX_RUNNER || 'depot-ubuntu-24.04-4' }}
     timeout-minutes: 60
     steps:
@@ -73,10 +79,33 @@ jobs:
       - name: Blaze depot sweep
         run: ./script/ci_blaze_depot.sh
 
+  blaze-typecheck-macos:
+    name: blaze typecheck (macOS)
+    runs-on: ${{ vars.WARP_CI_MACOS_RUNNER || 'depot-macos-26' }}
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - name: Cache Blaze corpus
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.blaze/corpus
+            ~/.blaze/store
+            ~/.blaze/journal
+            ~/.blaze/sdk-answers
+            ~/.blaze/sources
+            ~/.blaze/build-script
+            ~/.blaze/proc-macro
+            vendors/blaze/install
+          key: ${{ runner.os }}-blaze-${{ hashFiles('vendors/blaze/VERSION', 'warp/Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-blaze-
+      - name: Blaze macOS sweep
+        run: ./script/ci_blaze_macos.sh
+
   build-warp-dmg:
     name: WarpOss.dmg
-    # No `needs: dagger-check`: the Linux layout check runs in parallel
-    # instead of serializing the macOS build behind it.
+    if: ${{ github.event_name != 'workflow_dispatch' || github.event.inputs.build_dmg != 'false' }}
     runs-on: ${{ vars.WARP_CI_MACOS_RUNNER || 'depot-macos-26' }}
     timeout-minutes: 180
     steps:
@@ -88,13 +117,6 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             warp/target
-          # Deterministic lockfile key: push/dispatch runs exact-hit this
-          # entry (~3.7 GB). Inline `depot ci run` invocations get an
-          # ephemeral per-run cache scope: they restore-miss and fail save
-          # ("Unable to reserve cache"), so they always cold-build. For
-          # cacheable builds use `depot ci dispatch ... --ref <branch>`
-          # (branch scope: restores from default branch, saves to branch)
-          # or push. Judge cache health from dispatched/push runs only.
           key: ${{ runner.os }}-warp-oss-cargo-${{ hashFiles('Cargo.lock', 'warp/Cargo.lock', 'warp/rust-toolchain.toml') }}
           restore-keys: |
             ${{ runner.os }}-warp-oss-cargo-
