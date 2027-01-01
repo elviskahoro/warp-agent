@@ -11,7 +11,7 @@
 //! Default endpoint is the You.com Inference Router (OpenAI-compatible
 //! `POST https://api.you.com/v1/chat/completions`, SSE streaming):
 //! - `WARP_AGENT_BASE_URL`     default `https://api.you.com/v1`
-//! - `WARP_AGENT_MODEL`        default `kimi-k3` (per-account; see `GET /v1/models`)
+//! - `WARP_AGENT_MODEL`        default `glm-5.3-flash` (per-account; see `GET /v1/models`)
 //! - `WARP_AGENT_API_KEY`      falls back to `YDC_API_KEY`, then `OPENAI_API_KEY`
 //! - `WARP_AGENT_SYSTEM_PROMPT` optional system message
 //! - `WARP_AGENT_LOCAL=1`      opt-in switch read by the Warp-side shim
@@ -90,7 +90,7 @@ impl Config {
                 .unwrap_or_else(|_| "https://api.you.com/v1".into())
                 .trim_end_matches('/')
                 .into(),
-            model: std::env::var("WARP_AGENT_MODEL").unwrap_or_else(|_| "kimi-k3".into()),
+            model: std::env::var("WARP_AGENT_MODEL").unwrap_or_else(|_| "glm-5.3-flash".into()),
             api_key,
             system_prompt: std::env::var("WARP_AGENT_SYSTEM_PROMPT").ok().filter(|v| !v.is_empty()),
         })
