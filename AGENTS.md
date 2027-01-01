@@ -4,6 +4,16 @@
 
 Embedded stack: `warp/` + `turso/` + `dbos-rust/` subtrees (see `docs/maintainer.md`).
 
+## ⛔ BUILD RULE — DEPOT, ALWAYS
+
+**We ALWAYS build with Depot. No exceptions.**
+Build, test, and verify every Warp app change through **Depot CI** — pipeline **`warp-dagger-depot`** (`.depot/workflows/warp-dagger-depot.yml`), via `depot ci run … --follow` or by pushing and watching that workflow (details in the Depot CI section below).
+
+- **Never** treat local `cargo build` / `cargo test` / Blaze as the build of record for the Warp app. Local toolchains here are unreliable (e.g. Homebrew `protoc`/abseil breaks build scripts before app code compiles) — a local failure is an environment fact, not a code result, and never a reason to stop.
+- Local Blaze/cargo are fine for fast iteration and lint/format only. They do **not** prove the app builds.
+- Local-Mac build (`script/build_warp_macos.sh`) is a fallback **only** when the user explicitly asks for a local build.
+- No RWX or remote-Mac-VM paths for dmg builds. Depot only.
+
 ## DBOS × Turso (embedded)
 
 **Architecture and troubleshooting:** [`docs/dbos-turso-embedded.md`](docs/dbos-turso-embedded.md)
@@ -58,7 +68,7 @@ Refresh with `npx skills@1.5.6 update -p -y` (or `npx skills@1.5.6 add rwx-cloud
 
 ## Blaze dev loop
 
-[Blaze](https://ix.dev/blaze) is the fast incremental Rust compiler for day-to-day **check / build / run / test** on the **warp** fork. Installed via the upstream installer at [ix.dev/blaze/install](https://ix.dev/blaze/install) (`curl -fsSL https://ix.dev/blaze | sh`), pinned to `vendors/blaze/VERSION`; `script/install_blaze` runs it into `~/.blaze/bin` on first use (`BLAZE_REFRESH=1` re-runs it) and falls back to the vendored archives in `vendors/blaze/archives/` offline. Refresh the pin with `./script/vendor_blaze`.
+[Blaze](https://ix.dev/blaze) is the fast incremental Rust compiler for day-to-day **check / build / run / test** on the **warp** fork. **Local iteration only — not the build of record. The Warp app is always built/verified on Depot (see BUILD RULE at top).** Installed via the upstream installer at [ix.dev/blaze/install](https://ix.dev/blaze/install) (`curl -fsSL https://ix.dev/blaze | sh`), pinned to `vendors/blaze/VERSION`; `script/install_blaze` runs it into `~/.blaze/bin` on first use (`BLAZE_REFRESH=1` re-runs it) and falls back to the vendored archives in `vendors/blaze/archives/` offline. Refresh the pin with `./script/vendor_blaze`.
 
 | Command | Purpose |
 |---------|---------|
@@ -71,9 +81,9 @@ Refresh with `npx skills@1.5.6 update -p -y` (or `npx skills@1.5.6 add rwx-cloud
 
 **Cloud Computer:** register only [`elviskahoro/warp-agent`](https://github.com/elviskahoro/warp-agent). A few paths under `warp/` are Git LFS (Windows `.pdb`, ONNX). Conductor clones listed repos before org env vars and the install script, so an exhausted LFS budget can fail the build-time checkout; see [oss-hq `conductor-cloud-startup-script-debugging`](https://github.com/elviskahoro/oss-hq/blob/main/skills/conductor-cloud-startup-script-debugging/SKILL.md) (symptom 4).
 
-**cargo** remains the default for presubmit (clippy, fmt, nextest), release bundles, and `--features` builds.
+**cargo** remains the default for presubmit lint/format/unit checks (clippy, fmt, nextest), release bundles, and `--features` builds — but **not** for building/verifying the Warp app. That is always Depot (BUILD RULE at top).
 
-**warp/** workspace: Blaze rejects `[patch.crates-io]` (`UnsupportedPatchSource`) and many `git` workspace deps until those are vendored like `warp-workflows`. Use `./script/blaze-gateway` or cargo for the GraphQL gateway; use cargo/nextest for the full Warp app until Blaze catches up.
+**warp/** workspace: Blaze rejects `[patch.crates-io]` (`UnsupportedPatchSource`) and many `git` workspace deps until those are vendored like `warp-workflows`. Use `./script/blaze-gateway` or cargo for the GraphQL gateway; for the full Warp app, **always Depot CI** (`warp-dagger-depot`) — never local cargo/nextest as proof it builds.
 
 **Server stack (no Mojo):** `./script/run_embedded_stack.sh` (`warp-server` = tursopg + DBOS + `warp-core` + `warp-gateway`). Client: `./script/run_warp_embedded.sh` or `./warp/script/run` on OSS (enables `embedded_warp_stack`: local login, Warp Drive, workflows, agent against the embedded gateway). Verify: `./script/check_rust_server.sh`. Layout: [`docs/rust-embedded-server.md`](docs/rust-embedded-server.md).
 
