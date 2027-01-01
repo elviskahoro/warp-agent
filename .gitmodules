@@ -153,3 +153,35 @@
 	path = vendors/agent-otel/project-telescope
 	branch = main
 	url = https://github.com/microsoft/project-telescope.git
+[submodule "vendors/agent-frameworks/amber"]
+	path = vendors/agent-frameworks/amber
+	url = https://github.com/elviskahoro/amber.git
+	branch = master
+[submodule "vendors/agent-frameworks/gritql"]
+	path = vendors/agent-frameworks/gritql
+	url = https://github.com/elviskahoro/gritql.git
+	branch = main
+[submodule "vendors/agent-frameworks/ripgrep"]
+	path = vendors/agent-frameworks/ripgrep
+	url = https://github.com/elviskahoro/ripgrep.git
+	branch = master
+[submodule "vendors/agent-frameworks/xerj"]
+	path = vendors/agent-frameworks/xerj
+	url = https://github.com/elviskahoro/xerj.git
+	branch = main
+[submodule "vendors/agent-frameworks/infigraph"]
+	path = vendors/agent-frameworks/infigraph
+	url = https://github.com/elviskahoro/infigraph.git
+	branch = main
+[submodule "vendors/agent-frameworks/difftastic"]
+	path = vendors/agent-frameworks/difftastic
+	url = https://github.com/elviskahoro/difftastic.git
+	branch = master
+[submodule "vendors/agent-frameworks/graphify"]
+	path = vendors/agent-frameworks/graphify
+	url = https://github.com/elviskahoro/graphify.git
+	branch = v8
+[submodule "vendors/agent-frameworks/ck"]
+	path = vendors/agent-frameworks/ck
+	url = https://github.com/elviskahoro/ck.git
+	branch = main

@@ -8,6 +8,7 @@ FRAMEWORKS_DIR="$REPO_ROOT/vendors/agent-frameworks"
 FRAMEWORKS=(
   Codewhale adk-python aichat alphacode amazon-q-developer-cli ante gascity goose
   jcode octomind openwarp pi thClaws
+  amber gritql ripgrep xerj infigraph difftastic graphify ck
 )
 
 LICENSE_CANDIDATES=(
@@ -56,7 +57,7 @@ fail=0
 
 for name in "${FRAMEWORKS[@]}"; do
   dir="$FRAMEWORKS_DIR/$name"
-  if [[ ! -d "$dir" ]]; then
+  if [[ ! -d "$dir" ]] || [[ -z "$(ls -A "$dir" 2>/dev/null)" ]]; then
     echo "SKIP $name (submodule not initialized — run: git submodule update --init --depth 1 vendors/agent-frameworks/$name)"
     continue
   fi

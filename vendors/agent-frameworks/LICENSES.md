@@ -27,8 +27,16 @@ work (the main Warp tree is **AGPL-3.0** with an **MIT** alternative — see
 | `aichat` | MIT + Apache-2.0 (dual) | Yes — notice requirements for both where applicable |
 | `gascity` | MIT | Yes — preserve copyright notice |
 | `adk-python` | Apache-2.0 | Yes — attribution / NOTICE |
+| `amber` | MIT | Yes — preserve copyright notice |
+| `gritql` | MIT | Yes — preserve copyright notice |
+| `ripgrep` | Unlicense + MIT (`UNLICENSE` / `LICENSE-MIT`) | Yes — preserve notices |
+| `xerj` | Apache-2.0 | Yes — attribution / NOTICE |
+| `infigraph` | Apache-2.0 (`LICENSE` + `NOTICE`) | Yes — attribution / NOTICE |
+| `difftastic` | MIT | Yes — preserve copyright notice |
+| `graphify` | Apache-2.0 + MIT (`LICENSE` / `LICENSE-MIT`) | Yes — preserve notices |
+| `ck` | Apache-2.0 + MIT (`LICENSE-APACHE` / `LICENSE-MIT`) | Yes — preserve notices |
 
-**Verdict:** All thirteen frameworks ship with **MIT and/or Apache-2.0** at the
+**Verdict:** All twenty-one frameworks ship with **MIT and/or Apache-2.0** at the
 repository root, except **`openwarp`** which is the Warp fork under **AGPL-3.0
 + MIT**. None use a proprietary or “no redistribution” root license. Copying
 their **source** into this public monorepo is allowed under those terms if you
