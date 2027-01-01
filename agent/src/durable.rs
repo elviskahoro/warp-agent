@@ -52,6 +52,11 @@ pub struct TokenDelta {
     pub text: String,
 }
 
+/// Reader for one turn's durable token stream. Re-exported so Warp-side
+/// consumers name `dbos::StreamReader<TokenDelta>` without depending on
+/// the `dbos` crate directly.
+pub type TokenStreamReader = dbos::StreamReader<TokenDelta>;
+
 /// Deterministic durable-object id for one turn. Re-submitting the same
 /// turn (retry, replay, double Cmd-Enter) joins the same workflow instead
 /// of starting a second LLM call.
@@ -139,7 +144,7 @@ impl AgentService {
     pub async fn run_turn(
         &self,
         input: ChatTurnInput,
-    ) -> Result<(dbos::WorkflowHandle<String, EngineOnly>, dbos::StreamReader<TokenDelta>), Error>
+    ) -> Result<(dbos::WorkflowHandle<String, EngineOnly>, TokenStreamReader), Error>
     {
         let id = workflow_id(&input.conversation_id, &input.request_id);
         let handle = match self

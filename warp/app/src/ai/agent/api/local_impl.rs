@@ -23,7 +23,7 @@ use std::time::SystemTime;
 use prost_types::FieldMask;
 use tokio::sync::OnceCell;
 use uuid::Uuid;
-use warp_agent_engine::{AgentService, ChatMessage, ChatTurnInput, TokenDelta};
+use warp_agent_engine::{AgentService, ChatMessage, ChatTurnInput, TokenStreamReader};
 use warp_multi_agent_api::client_action::{AddMessagesToTask, AppendToMessageContent, CreateTask};
 use warp_multi_agent_api::message::{AgentOutput, Message as MessageKind, UserQuery};
 use warp_multi_agent_api::response_event::stream_finished;
@@ -90,7 +90,7 @@ struct LocalState {
     conversation_id: String,
     query: String,
     open_message_id: Option<String>,
-    reader: Option<dbos::StreamReader<TokenDelta>>,
+    reader: Option<TokenStreamReader>,
     next_index: u64,
     pending_error_text: Option<String>,
     emit_create_task: bool,

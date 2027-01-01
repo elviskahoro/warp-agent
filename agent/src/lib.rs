@@ -7,10 +7,12 @@
 //!   `POST {base_url}/chat/completions` endpoint (Server-Sent Events).
 //! - No tools, no shell, no file access. Chat text in, chat text out.
 //!
-//! Config is environment-driven so no Warp settings plumbing is needed yet:
-//! - `WARP_AGENT_BASE_URL`     default `https://api.openai.com/v1`
-//! - `WARP_AGENT_MODEL`        default `gpt-4o-mini`
-//! - `WARP_AGENT_API_KEY`      falls back to `OPENAI_API_KEY`
+//! Config is environment-driven so no Warp settings plumbing is needed yet.
+//! Default endpoint is the You.com Inference Router (OpenAI-compatible
+//! `POST https://api.you.com/v1/chat/completions`, SSE streaming):
+//! - `WARP_AGENT_BASE_URL`     default `https://api.you.com/v1`
+//! - `WARP_AGENT_MODEL`        default `glm-5.3-flash` (per-account; see `GET /v1/models`)
+//! - `WARP_AGENT_API_KEY`      falls back to `YDC_API_KEY`, then `OPENAI_API_KEY`
 //! - `WARP_AGENT_SYSTEM_PROMPT` optional system message
 //! - `WARP_AGENT_LOCAL=1`      opt-in switch read by the Warp-side shim
 
@@ -19,7 +21,7 @@ mod durable;
 
 pub use client::{ChatClient, TokenStream};
 pub use durable::{
-    register_chat_workflow, workflow_id, AgentService, ChatTurnInput, TokenDelta,
+    register_chat_workflow, workflow_id, AgentService, ChatTurnInput, TokenDelta, TokenStreamReader,
     APP_NAME as DBOS_APP_NAME, STREAM_KEY as DBOS_STREAM_KEY, WORKFLOW_NAME as CHAT_WORKFLOW_NAME,
 };
 
@@ -45,7 +47,7 @@ impl ChatMessage {
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
-    #[error("warp-agent: no API key configured (set WARP_AGENT_API_KEY or OPENAI_API_KEY)")]
+    #[error("warp-agent: no API key configured (set WARP_AGENT_API_KEY, YDC_API_KEY, or OPENAI_API_KEY)")]
     MissingApiKey,
     #[error("warp-agent: HTTP request failed: {0}")]
     Http(#[from] reqwest::Error),
@@ -80,14 +82,15 @@ impl Config {
         let api_key = std::env::var("WARP_AGENT_API_KEY")
             .ok()
             .filter(|v| !v.is_empty())
+            .or_else(|| std::env::var("YDC_API_KEY").ok().filter(|v| !v.is_empty()))
             .or_else(|| std::env::var("OPENAI_API_KEY").ok().filter(|v| !v.is_empty()))
             .ok_or(Error::MissingApiKey)?;
         Ok(Self {
             base_url: std::env::var("WARP_AGENT_BASE_URL")
-                .unwrap_or_else(|_| "https://api.openai.com/v1".into())
+                .unwrap_or_else(|_| "https://api.you.com/v1".into())
                 .trim_end_matches('/')
                 .into(),
-            model: std::env::var("WARP_AGENT_MODEL").unwrap_or_else(|_| "gpt-4o-mini".into()),
+            model: std::env::var("WARP_AGENT_MODEL").unwrap_or_else(|_| "glm-5.3-flash".into()),
             api_key,
             system_prompt: std::env::var("WARP_AGENT_SYSTEM_PROMPT").ok().filter(|v| !v.is_empty()),
         })
