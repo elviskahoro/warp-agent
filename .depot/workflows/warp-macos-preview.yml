@@ -1,0 +1,38 @@
+# Depot CI Migration
+# Source: .github/workflows/warp-macos-preview.yml
+#
+# Changes made:
+# - Changed GitHub runs-on labels to their Depot equivalents
+
+# DEPRECATED — use warp-dagger-depot (Depot CI + GHA share one pipeline).
+# Manual fallback only: GitHub-hosted macOS when Depot runners are unavailable.
+# Set repo variable WARP_CI_MACOS_RUNNER=macos-latest is not needed here; this workflow
+# always uses macos-latest and skips the Dagger job (host build only).
+
+name: warp-macos-preview
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-warp-dmg:
+    name: WarpOss.dmg (macos-latest fallback)
+    runs-on: depot-macos-latest # was: macos-latest. Mapped standard GitHub runner to Depot equivalent.
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build warp.dmg
+        run: ./script/ci_build_warp_dmg.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: warp-dmg
+          path: .context/out/warp.dmg
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: warp-oss-macos
+          path: .context/out/warp-oss-macos.tar.gz
+          if-no-files-found: error

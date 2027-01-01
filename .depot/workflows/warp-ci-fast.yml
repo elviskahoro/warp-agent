@@ -1,3 +1,8 @@
+# Depot CI Migration
+# Source: .github/workflows/warp-ci-fast.yml
+#
+# No automatic rewrites were applied; review any notes below.
+
 # Fastest Rust CI: Linux Blaze only (~5–15m warm). No macOS, no dmg, no dagger.
 #   depot ci dispatch --repo elviskahoro/warp-agent --workflow warp-ci-fast.yml --ref <branch>
 name: warp-ci-fast

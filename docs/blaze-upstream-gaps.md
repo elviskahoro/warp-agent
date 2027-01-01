@@ -26,13 +26,17 @@ Trackers referenced in-repo: [indexable-inc/blaze#5373](https://github.com/index
 | No `--features` | cannot select `fast_dev,embedded_warp_stack` | `./script/blaze build app --bin warp-oss` | mac dmg uses cargo `script/bundle` |
 | JIT vs release binary | blaze default build not codesign-ready | `blaze build` docs | `--aot-experimental` TBD for CI |
 
-## What to file upstream
+## Upstream issues filed (warp-agent CI)
 
-1. **C/build-script corpus** — `aws-lc-sys`, `ring`, `psm` on Linux with Landlock; include flag forwarding.
-2. **Proc-macro / build ordering** — async-graphql, `MacroCrateWaitsForBuildScript`.
-3. **Cynic** — procedural API parity (#376).
-4. **`include_bytes!(concat!(env!("OUT_DIR"), ...))`** — Metal/macOS GUI crates.
-5. **Cargo feature flags** — match `cargo build --features` for large apps.
+| Topic | Issue |
+|-------|--------|
+| aws-lc-sys / rustls | https://github.com/indexable-inc/blaze/issues/6087 |
+| Build scripts + cc-rs / async-graphql | https://github.com/indexable-inc/blaze/issues/6088 |
+| Cynic derives | https://github.com/indexable-inc/blaze/issues/6089 |
+| `OUT_DIR` / Metal `include_bytes!` | https://github.com/indexable-inc/blaze/issues/6090 |
+| Cargo `--features` | https://github.com/indexable-inc/blaze/issues/6091 |
+
+Existing: git deps [#5373](https://github.com/indexable-inc/blaze/issues/5373), patches [#5746](https://github.com/indexable-inc/blaze/issues/5746).
 
 ## Depot layout (this repo)
 

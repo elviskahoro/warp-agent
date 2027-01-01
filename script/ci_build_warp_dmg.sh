@@ -22,4 +22,9 @@ if ! command -v create-dmg >/dev/null 2>&1 || ! command -v protoc >/dev/null 2>&
 fi
 
 export WARP_SKIP_COMMON_SKILLS_INSTALL="${WARP_SKIP_COMMON_SKILLS_INSTALL:-1}"
+if [[ "${WARP_CI_MINIMAL_DMG:-}" == "1" ]]; then
+  export WARP_BUILD_FEATURES="${WARP_BUILD_FEATURES:-fast_dev}"
+  export WARP_SKIP_EMBEDDED_SERVER=1
+  echo "CI minimal dmg: features=$WARP_BUILD_FEATURES (no embedded warp-server sidecar)"
+fi
 exec "$ROOT/script/build_warp_macos_host.sh"

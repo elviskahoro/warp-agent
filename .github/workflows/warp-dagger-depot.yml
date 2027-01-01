@@ -20,6 +20,10 @@ on:
         description: Run dagger check (warp-macos layout)
         type: boolean
         default: false
+      minimal_dmg:
+        description: 'Faster dmg smoke (fast_dev only; no embedded warp-server sidecar)'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -128,10 +132,15 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             warp/target
+            ~/.cache/sccache
           key: ${{ runner.os }}-warp-oss-cargo-${{ hashFiles('Cargo.lock', 'warp/Cargo.lock', 'warp/rust-toolchain.toml') }}
           restore-keys: |
             ${{ runner.os }}-warp-oss-cargo-
+      - name: Install sccache
+        run: ./script/ci_install_sccache.sh
       - name: Blaze preflight then build warp.dmg
+        env:
+          WARP_CI_MINIMAL_DMG: ${{ github.event.inputs.minimal_dmg == 'true' && '1' || '' }}
         run: |
           ./script/ci_blaze_macos_preflight.sh
           ./script/ci_build_warp_dmg.sh

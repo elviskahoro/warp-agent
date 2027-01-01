@@ -48,8 +48,11 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             target
+            ~/.cache/sccache
           key: ${{ runner.os }}-warp-rust-tests-cargo-${{ hashFiles('Cargo.lock', 'core/Cargo.toml', 'gateway/Cargo.toml') }}
           restore-keys: |
             ${{ runner.os }}-warp-rust-tests-cargo-
+      - name: Install sccache
+        run: ./script/ci_install_sccache.sh
       - name: Cargo tests (warp-core + warp-gateway)
         run: ./script/ci_rust_tests.sh

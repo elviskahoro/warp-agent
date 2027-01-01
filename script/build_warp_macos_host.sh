@@ -72,7 +72,9 @@ cp -R "$APP" "$STAGE/WarpOss.app"
 ln -s /Applications "$STAGE/Applications"
 hdiutil create -volname WarpOss -srcfolder "$STAGE" -fs APFS -format UDZO "$STAGE/WarpOss.dmg" >/dev/null
 cp "$STAGE/WarpOss.dmg" "$OUT_DMG"
-if [[ ",$FEATURES," == *",embedded_warp_stack,"* ]]; then
+if [[ "${WARP_CI_MINIMAL_DMG:-}" == "1" ]]; then
+  echo "CI minimal dmg: skipping warp-server sidecar mount verify"
+elif [[ ",$FEATURES," == *",embedded_warp_stack,"* ]]; then
   VERIFY_MNT="$(mktemp -d)"
   hdiutil attach "$OUT_DMG" -nobrowse -mountpoint "$VERIFY_MNT" >/dev/null
   if [[ ! -f "$VERIFY_MNT/WarpOss.app/Contents/Resources/warp-server" ]]; then

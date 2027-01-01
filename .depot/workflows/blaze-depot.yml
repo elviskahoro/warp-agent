@@ -1,3 +1,8 @@
+# Depot CI Migration
+# Source: .github/workflows/blaze-depot.yml
+#
+# No automatic rewrites were applied; review any notes below.
+
 # Blaze-in-Depot smoke (same entry as warp-dagger-depot blaze-typecheck job).
 #   depot ci dispatch --workflow blaze-depot.yml --ref <branch>
 name: blaze-depot
