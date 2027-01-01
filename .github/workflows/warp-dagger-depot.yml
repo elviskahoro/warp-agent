@@ -4,6 +4,13 @@
 #   - Depot CI:  depot ci run --workflow .depot/workflows/warp-dagger-depot.yml
 #   - GitHub:    push main / workflow_dispatch (copy kept in sync under .depot/workflows/)
 #
+# GitHub copy is DISABLED on this personal repo (disabled_manually):
+# depot-* runner labels never get picked up on github.com for personal
+# accounts, so every push piled up a forever-queued run cancelled at 24h.
+# Depot CI is canonical — check with `depot ci workflow list`, not `gh run`.
+# Re-enable only after moving to an org with Depot GHA runners attached:
+#   gh workflow enable warp-dagger-depot.yml
+#
 # Runner labels (optional GitHub repository variables):
 #   WARP_CI_LINUX_RUNNER  default depot-ubuntu-24.04-4
 #                         org + Depot Dagger sidecar: depot-ubuntu-24.04-4,dagger=1.0.0
