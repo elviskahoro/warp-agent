@@ -20,7 +20,7 @@ rev. Cargo/Depot build the same code; versions are unchanged.
 | `winit/` | warpdotdev/winit.git | 14db95a686387211d57cf2afd1d908b2d82a20fe | workspace dep (its core-foundation 0.9/core-graphics 0.23 registry deps intentionally untouched — duplicates predate this change) |
 | `core-foundation-rs/` | servo/core-foundation-rs | 6f844cf1a1a18e25b70fcdf1bcdc458555bd2eff | former `[patch.crates-io]`: core-foundation (workspace), core-graphics/core-text (warpui) |
 | `rust-objc/` | warpdotdev/rust-objc.git | 5b656827fa9f863ef0eb22e444a3fedac009e78a | former patch: objc (workspace) |
-| `pathfinder/` | warpdotdev/pathfinder.git | 34128a129ca6aee168fbc5060a4f21b4f7e486a9 | former patch: pathfinder_simd via font-kit; `demo/` + root `[patch]` trimmed |
+| `pathfinder/` | warpdotdev/pathfinder.git | 34128a129ca6aee168fbc5060a4f21b4f7e486a9 | workspace `pathfinder_geometry` / `pathfinder_color` path deps + font-kit's `pathfinder_simd`; `simd/build.rs` skips AArch64 nightly SIMD so Blaze can typecheck on Apple silicon; `demo/` + root `[patch]` trimmed |
 | `yaml-rust/` | warpdotdev/yaml-rust.git | 51684719d0102ca85ff4b21cec39877a0c669e19 | former patch: yaml-rust (workspace) |
 | `tink-rust/` | warpdotdev/tink-rust | 54b9ac9af93b0c08b446a7bc0582836c9403a71b | former patch: tink-core/-proto/-hybrid (managed_secrets); sibling deps rewritten to paths, root `[patch]` removed, `wycheproof/` trimmed |
 | `jemallocator/` | warpdotdev/jemallocator.git | 2ee30bfdf7059223b54810e4ea6c666f0a379e0b | former patch: tikv-jemallocator (warp app) |

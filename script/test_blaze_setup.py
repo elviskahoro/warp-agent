@@ -44,6 +44,7 @@ def main() -> int:
 
     for script in (
         "script/blaze",
+        "script/blaze_warp_incremental.sh",
         "script/install_blaze",
         "script/blaze_landlock_available",
         "script/blaze_rwx_exec",
@@ -76,9 +77,23 @@ def main() -> int:
     ]:
         check("git = " not in open(_f).read(), f"{os.path.basename(os.path.dirname(_f))}/Cargo.toml must not declare git deps")
     check("[patch." not in cargo_toml, "warp/Cargo.toml must not declare [patch] tables (blaze UnsupportedPatch*)")
-    for vendored in ("core-foundation-rs", "tink-rust", "jemallocator", "vte", "winit", "font-kit"):
+    for vendored in (
+        "core-foundation-rs",
+        "tink-rust",
+        "jemallocator",
+        "vte",
+        "winit",
+        "font-kit",
+        "pathfinder",
+    ):
         check(os.path.isfile(os.path.join(ROOT, "vendors", vendored, "Cargo.toml")),
               f"missing vendored dep vendors/{vendored}")
+    check(
+        'pathfinder_geometry = { path = "../vendors/pathfinder/geometry" }' in cargo_toml,
+        "pathfinder_geometry must be the vendored path dep (unified pathfinder_simd for Blaze)",
+    )
+    roboto = os.path.join(ROOT, "warp", "crates", "warpui_core", "assets", "roboto", "Roboto-Regular.ttf")
+    check(os.path.isfile(roboto), "warpui_core must bundle Roboto for Blaze (include_bytes in-crate)")
     check(os.path.isfile(os.path.join(ROOT, "vendors", "BLAZE-VENDORED.md")),
           "missing vendors/BLAZE-VENDORED.md")
 

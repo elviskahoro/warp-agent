@@ -90,6 +90,7 @@ Refresh with `npx skills@1.5.6 update -p -y` (or `npx skills@1.5.6 add rwx-cloud
 | Command | Purpose |
 |---------|---------|
 | `./script/blaze check crates/foo` | Typecheck a warp crate (from repo root; runs inside `warp/`) |
+| `./script/blaze_warp_incremental.sh` | Local sweep of leaf + core crates (partial ok on aws-lc-sys / Metal / cynic upstream limits) |
 | `./script/blaze-tursopg` | Build `tursopg` with blaze locally (cargo fallback for `pg_query` inside `turso/scripts/blaze-tursopg.sh`) |
 | `./script/blaze-gateway` | Blaze on `gateway/` (no warp `[patch]` deps; partial check ok, `cargo build -p warp-gateway` for full CI) |
 | `./script/test_blaze_setup.py` | Offline invariants (vendored `warp-workflows`, wrappers) |

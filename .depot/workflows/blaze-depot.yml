@@ -47,6 +47,20 @@ jobs:
           fi
       - name: Blaze check warp leaf crate (fuzzy_match)
         run: ./script/blaze check crates/fuzzy_match
+      - name: Blaze check warp_core (partial ok)
+        run: |
+          set +e
+          OUT="$(./script/blaze check crates/warp_core 2>&1)"
+          CODE=$?
+          echo "$OUT" | tail -n 20
+          if [ "$CODE" -eq 0 ]; then
+            echo "warp_core: blaze check OK (full)"
+          elif echo "$OUT" | grep -qE 'GitDependency|UnsupportedPatch'; then
+            echo "warp_core: FAILED graph refusal (vendoring regression)"
+            exit 1
+          else
+            echo "warp_core: PARTIAL blaze check (upstream aws-lc-sys / rustls limits)"
+          fi
       - name: Blaze check vendored-git-dep crates (warp_terminal via vte, partial ok)
         run: |
           set +e
