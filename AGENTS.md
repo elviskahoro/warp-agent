@@ -19,7 +19,9 @@ git add -A && git commit -m "<change>" && git push -u origin <branch>
 depot ci dispatch --repo elviskahoro/warp-agent \
   --workflow warp-dagger-depot.yml --ref <branch>
 # Or fastest Linux-only: --workflow warp-ci-fast.yml
+# Warm caches: ./script/warm_depot_caches.sh <ref>
 # Release dmg: add --input build_dmg=true --input run_dagger=true
+# Faster dmg smoke: --input build_dmg=true --input minimal_dmg=true
 depot ci status <run-id> --wait   # or watch in the Depot UI
 ```
 
