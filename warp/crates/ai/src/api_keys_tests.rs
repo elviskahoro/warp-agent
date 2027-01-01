@@ -1437,6 +1437,36 @@ fn grok_expired_refresh_token_none_when_no_expiry() {
     assert_eq!(mgr.grok_expired_refresh_token(true), None);
 }
 
+#[test]
+fn custom_endpoint_presets_cover_known_providers_with_valid_urls() {
+    let presets = CustomEndpointPreset::all();
+    let names: Vec<&str> = presets.iter().map(|preset| preset.display_name).collect();
+    assert_eq!(
+        names,
+        [
+            "Vercel AI Gateway",
+            "Kilo Gateway",
+            "You.com",
+            "Grok (xAI)",
+            "Muse (Meta)",
+        ]
+    );
+    let mut urls: Vec<&str> = presets.iter().map(|preset| preset.url).collect();
+    urls.sort_unstable();
+    urls.dedup();
+    assert_eq!(urls.len(), presets.len(), "preset URLs must be unique");
+    for preset in presets {
+        assert!(
+            validate_custom_endpoint_url(preset.url).is_ok(),
+            "{} URL must pass custom-endpoint validation",
+            preset.display_name
+        );
+        assert_eq!(preset.schema, CustomEndpointSchema::OpenaiChatCompletions);
+        assert!(!preset.endpoint_name.trim().is_empty());
+        assert!(!preset.api_key_placeholder.trim().is_empty());
+    }
+}
+
 #[cfg(not(target_family = "wasm"))]
 #[test]
 fn grok_expired_refresh_token_ignores_in_flight_refresh() {

@@ -1,0 +1,53 @@
+# Targeted cargo tests on Depot (Linux) for the custom-endpoint provider
+# presets: the `ai` crate preset definitions and the custom inference modal
+# in the `warp` app. warp-dagger-depot builds the DMG but does not run unit
+# tests, so this workflow covers the test-only code.
+#
+# Run locally:
+#   depot ci run --workflow .depot/workflows/cargo-test.yml --follow
+
+name: cargo-test
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  cargo-test:
+    name: cargo test (provider presets + custom endpoint modal)
+    runs-on: ${{ vars.WARP_CI_LINUX_RUNNER || 'depot-ubuntu-24.04-4' }}
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+      - name: Cache Cargo registry and warp build
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            warp/target
+          key: ${{ runner.os }}-warp-oss-cargo-${{ hashFiles('Cargo.lock', 'warp/Cargo.lock', 'warp/rust-toolchain.toml') }}
+          restore-keys: |
+            ${{ runner.os }}-warp-oss-cargo-
+      - name: Install Linux build dependencies
+        run: |
+          cd warp
+          # GITHUB_ACTIONS=true makes install_rust run rustup with -y
+          # (non-interactive) and skips the local-only diesel binstall.
+          GITHUB_ACTIONS=true bash script/linux/install_build_deps
+      - name: Test provider presets (ai crate)
+        run: |
+          export PATH="$HOME/.cargo/bin:$PATH"
+          cargo test --manifest-path warp/Cargo.toml -p ai custom_endpoint_presets -- --nocapture
+      - name: Test custom endpoint modal (warp app)
+        run: |
+          export PATH="$HOME/.cargo/bin:$PATH"
+          # The warp test binary is memory-hungry; cap parallelism so the
+          # 4-core Depot runner does not OOM while linking it.
+          export CARGO_BUILD_JOBS=2
+          cargo test --manifest-path warp/Cargo.toml -p warp -- applying_provider_preset_fills_endpoint_and_preserves_key selecting_schema_is_reflected_in_saved_schema --nocapture

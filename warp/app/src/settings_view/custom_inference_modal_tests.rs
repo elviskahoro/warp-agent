@@ -340,6 +340,53 @@ fn selecting_schema_is_reflected_in_saved_schema() {
 }
 
 #[test]
+fn applying_provider_preset_fills_endpoint_and_preserves_key() {
+    App::test((), |mut app| async move {
+        init_modal_test_models(&mut app);
+        let (_window_id, modal) = app.add_window(WindowStyle::NotStealFocus, move |ctx| {
+            CustomEndpointModal::new(None, None, ctx)
+        });
+
+        modal.update(&mut app, |modal, ctx| {
+            modal.api_key_editor.update(ctx, |editor, ctx| {
+                editor.set_buffer_text("already-typed-key", ctx);
+            });
+
+            // Index 0 ("Custom endpoint") and out-of-range are no-ops.
+            modal.apply_provider_preset(0, ctx);
+            modal.apply_provider_preset(usize::MAX, ctx);
+            assert_eq!(
+                modal.endpoint_name_editor.as_ref(ctx).buffer_text(ctx),
+                ""
+            );
+
+            // Muse is the last preset -> action index is `all().len()`.
+            let muse_index = ai::api_keys::CustomEndpointPreset::all().len();
+            modal.apply_provider_preset(muse_index, ctx);
+
+            assert_eq!(
+                modal.endpoint_name_editor.as_ref(ctx).buffer_text(ctx),
+                "Muse (Meta)"
+            );
+            assert_eq!(
+                modal.endpoint_url_editor.as_ref(ctx).buffer_text(ctx),
+                "https://api.meta.ai/v1"
+            );
+            assert!(!modal.url_has_error);
+            assert_eq!(
+                modal.selected_schema(ctx),
+                CustomEndpointSchema::OpenaiChatCompletions
+            );
+            assert_eq!(
+                modal.api_key_editor.as_ref(ctx).buffer_text(ctx),
+                "already-typed-key",
+                "applying a preset must not clear a typed API key"
+            );
+        });
+    })
+}
+
+#[test]
 fn validate_url_accepts_https_with_host() {
     assert!(validate_url("https://api.example.com/v1").is_ok());
     assert!(validate_url("https://example.com").is_ok());
