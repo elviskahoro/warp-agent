@@ -15,8 +15,11 @@ Build, test, and verify every Warp app change through **Depot CI** — pipeline 
 
 ```bash
 git add -A && git commit -m "<change>" && git push -u origin <branch>
+# Fast Rust gate (defaults: blaze only — see docs/ci-speed.md)
 depot ci dispatch --repo elviskahoro/warp-agent \
   --workflow warp-dagger-depot.yml --ref <branch>
+# Or fastest Linux-only: --workflow warp-ci-fast.yml
+# Release dmg: add --input build_dmg=true --input run_dagger=true
 depot ci status <run-id> --wait   # or watch in the Depot UI
 ```
 

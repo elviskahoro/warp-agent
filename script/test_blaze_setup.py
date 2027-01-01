@@ -48,6 +48,7 @@ def main() -> int:
         "script/ci_blaze_depot.sh",
         "script/ci_blaze_macos.sh",
         "script/ci_blaze_gateway_tests.sh",
+        "script/ci_blaze_macos_preflight.sh",
         "script/blaze_core",
         "script/blaze_warp_incremental_sweep.sh",
         "script/install_blaze",

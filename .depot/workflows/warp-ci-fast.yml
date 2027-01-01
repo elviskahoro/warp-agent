@@ -1,0 +1,34 @@
+# Fastest Rust CI: Linux Blaze only (~5–15m warm). No macOS, no dmg, no dagger.
+#   depot ci dispatch --repo elviskahoro/warp-agent --workflow warp-ci-fast.yml --ref <branch>
+name: warp-ci-fast
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  blaze-linux:
+    name: blaze typecheck
+    runs-on: depot-ubuntu-24.04-4
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Cache Blaze corpus
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.blaze/corpus
+            ~/.blaze/store
+            ~/.blaze/journal
+            ~/.blaze/sdk-answers
+            ~/.blaze/sources
+            ~/.blaze/build-script
+            ~/.blaze/proc-macro
+            vendors/blaze/install
+          key: ${{ runner.os }}-blaze-${{ hashFiles('vendors/blaze/VERSION', 'warp/Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-blaze-
+      - name: Blaze sweep
+        run: ./script/ci_blaze_depot.sh

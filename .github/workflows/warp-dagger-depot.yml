@@ -1,29 +1,11 @@
-# Canonical Warp CI: Dagger (warp-macos) + unsigned warp.dmg on macOS.
+# Canonical Warp CI: optional Dagger + Blaze + unsigned warp.dmg on macOS.
 #
-# Same workflow runs via:
-#   - Dispatch (cacheable, preferred): depot ci dispatch --repo <owner>/warp-agent \
-#       --workflow warp-dagger-depot.yml --ref <branch>
-#   - GitHub:    workflow_dispatch only (copy kept in sync under .depot/workflows/); no auto-run on push/merge to main
+# Dispatch (cacheable):
+#   depot ci dispatch --repo elviskahoro/warp-agent \
+#     --workflow warp-dagger-depot.yml --ref <branch> \
+#     --input build_dmg=false --input run_dagger=false
 #
-# Fast path (no dmg): workflow_dispatch with build_dmg=false — blaze Linux + macOS only.
-#
-# GitHub copy is DISABLED on this personal repo (disabled_manually):
-# depot-* runner labels never get picked up on github.com for personal
-# accounts, so every push piled up a forever-queued run cancelled at 24h.
-# Depot CI is canonical — check with `depot ci workflow list`, not `gh run`.
-# Re-enable only after moving to an org with Depot GHA runners attached:
-#   gh workflow enable warp-dagger-depot.yml
-#   - Depot CI inline: depot ci run --workflow .depot/workflows/warp-dagger-depot.yml
-#     (local patch, no push — but see cache-scope note below; cold build)
-#
-# Runner labels (optional GitHub repository variables):
-#   WARP_CI_LINUX_RUNNER  default depot-ubuntu-24.04-4
-#                         org + Depot Dagger sidecar: depot-ubuntu-24.04-4,dagger=1.0.0
-#   WARP_CI_MACOS_RUNNER  default depot-macos-26
-#                         fallback without Depot Mac: macos-latest
-#
-# Download artifacts: gh run download -R <owner>/warp-agent -n warp-dmg
-#                    depot ci artifacts list <run-id> -o json
+# Defaults favor speed (blaze only). Enable build_dmg + run_dagger for release artifacts.
 
 name: warp-dagger-depot
 
@@ -31,9 +13,13 @@ on:
   workflow_dispatch:
     inputs:
       build_dmg:
-        description: Build WarpOss.dmg (disable for blaze-only fast run)
+        description: Build WarpOss.dmg on macOS (slow; uses cargo bundle)
         type: boolean
-        default: true
+        default: false
+      run_dagger:
+        description: Run dagger check (warp-macos layout)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -41,6 +27,7 @@ permissions:
 jobs:
   dagger-check:
     name: dagger check (warp-macos)
+    if: ${{ github.event_name != 'workflow_dispatch' || github.event.inputs.run_dagger == 'true' }}
     runs-on: ${{ vars.WARP_CI_LINUX_RUNNER || 'depot-ubuntu-24.04-4' }}
     timeout-minutes: 30
     steps:
@@ -81,6 +68,8 @@ jobs:
 
   blaze-typecheck-macos:
     name: blaze typecheck (macOS)
+    # Full mac sweep only on blaze-only runs; dmg job runs a short preflight instead.
+    if: ${{ github.event_name != 'workflow_dispatch' || github.event.inputs.build_dmg != 'true' }}
     runs-on: ${{ vars.WARP_CI_MACOS_RUNNER || 'depot-macos-26' }}
     timeout-minutes: 90
     steps:
@@ -105,11 +94,33 @@ jobs:
 
   build-warp-dmg:
     name: WarpOss.dmg
-    if: ${{ github.event_name != 'workflow_dispatch' || github.event.inputs.build_dmg != 'false' }}
+    if: ${{ github.event_name != 'workflow_dispatch' || github.event.inputs.build_dmg == 'true' }}
     runs-on: ${{ vars.WARP_CI_MACOS_RUNNER || 'depot-macos-26' }}
     timeout-minutes: 180
     steps:
       - uses: actions/checkout@v4
+      - name: Cache Homebrew downloads
+        uses: actions/cache@v4
+        with:
+          path: ~/Library/Caches/Homebrew
+          key: ${{ runner.os }}-homebrew-v1
+          restore-keys: |
+            ${{ runner.os }}-homebrew-
+      - name: Cache Blaze corpus
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.blaze/corpus
+            ~/.blaze/store
+            ~/.blaze/journal
+            ~/.blaze/sdk-answers
+            ~/.blaze/sources
+            ~/.blaze/build-script
+            ~/.blaze/proc-macro
+            vendors/blaze/install
+          key: ${{ runner.os }}-blaze-${{ hashFiles('vendors/blaze/VERSION', 'warp/Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-blaze-
       - name: Cache Cargo registry and warp build
         uses: actions/cache@v4
         with:
@@ -120,8 +131,10 @@ jobs:
           key: ${{ runner.os }}-warp-oss-cargo-${{ hashFiles('Cargo.lock', 'warp/Cargo.lock', 'warp/rust-toolchain.toml') }}
           restore-keys: |
             ${{ runner.os }}-warp-oss-cargo-
-      - name: Build warp.dmg
-        run: ./script/ci_build_warp_dmg.sh
+      - name: Blaze preflight then build warp.dmg
+        run: |
+          ./script/ci_blaze_macos_preflight.sh
+          ./script/ci_build_warp_dmg.sh
       - uses: actions/upload-artifact@v4
         with:
           name: warp-dmg

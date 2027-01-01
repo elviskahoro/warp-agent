@@ -2,6 +2,10 @@
 # Native Xcode build on macOS: Warp OSS .app + WarpOss.dmg (unsigned dev bundle).
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+if [[ -f "$ROOT/script/ci_env.sh" ]]; then
+  # shellcheck source=script/ci_env.sh
+  source "$ROOT/script/ci_env.sh"
+fi
 
 if [ "$(uname -s)" != "Darwin" ]; then
   echo "error: macOS only." >&2

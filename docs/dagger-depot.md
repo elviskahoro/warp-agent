@@ -18,7 +18,7 @@ Keep both files identical (refresh: `cp .github/workflows/warp-dagger-depot.yml 
 | **blaze-typecheck-macos** | `depot-macos-26` | [`script/ci_blaze_macos.sh`](../script/ci_blaze_macos.sh) → macOS Blaze sweep + `app` partial |
 | **build-warp-dmg** | `depot-macos-26` | [`script/ci_build_warp_dmg.sh`](../script/ci_build_warp_dmg.sh) → **`.context/out/warp.dmg`** (skip via `build_dmg=false`) |
 
-Fast dispatch (no dmg): `depot ci dispatch ... --workflow warp-dagger-depot.yml --ref <branch> -f build_dmg=false` (if supported) or use workflow input in Depot UI.
+Speed tiers: [`docs/ci-speed.md`](ci-speed.md). Defaults: `build_dmg=false`, `run_dagger=false`. Linux-only: `warp-ci-fast.yml`.
 
 The macOS bundle uses Xcode / `cargo bundle` on the host; it does not run inside the Linux Dagger engine.
 

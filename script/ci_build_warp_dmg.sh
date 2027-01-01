@@ -3,6 +3,8 @@
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
+# shellcheck source=script/ci_env.sh
+source "$ROOT/script/ci_env.sh"
 
 if [ "$(uname -s)" != "Darwin" ]; then
   echo "error: ci_build_warp_dmg.sh requires macOS." >&2
